@@ -173,6 +173,18 @@ struct PreflightTests {
     }
   }
 
+  @Test func tapUnderPrivateTmpIsAccepted() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let fake = runner()
+    // git prints the /private form of a path that resolvingSymlinksInPath shortens.
+    let resolved = config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false)
+    let gitForm = resolved.hasPrefix("/private") ? resolved : "/private" + resolved
+    fake.responses["git -C"] = CommandResult(status: 0, output: gitForm + "\n")
+    if FileManager.default.fileExists(atPath: gitForm) {
+      try Preflight(config: config, runner: fake, environment: [:]).checkTap()
+    }
+  }
+
   @Test func sparkleBinForScriptBuildsIsSwiftPMArtifacts() {
     let bin = Preflight.sparkleBin(config: config, environment: [:])
     #expect(bin?.path().hasSuffix("repo/.build/artifacts/sparkle/Sparkle/bin") == true)

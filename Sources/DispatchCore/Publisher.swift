@@ -15,7 +15,8 @@ public struct Publisher: Sendable {
   /// The body served at `url`, or nil when the request fails (for example a 404 before the first
   /// release).
   func fetch(_ url: String) throws -> String? {
-    let result = try runner.run("curl", ["-fsSL", "--max-time", "15", url])
+    // No -S: a 404 before the first release is expected, and the callers report what matters.
+    let result = try runner.run("curl", ["-fsL", "--max-time", "15", url])
     return result.succeeded ? result.output : nil
   }
 
@@ -126,7 +127,8 @@ public struct Publisher: Sendable {
     return true
   }
 
-  static let ssh = "ssh -o RemoteCommand=none"
+  /// The alias sets a RemoteCommand and asks for a terminal; neither suits rsync.
+  static let ssh = "ssh -o RemoteCommand=none -o RequestTTY=no"
 
   private func rsync(_ file: URL, flags: String, what: String) throws {
     Console.step("Uploading \(what) to \(config.uploadTarget)")

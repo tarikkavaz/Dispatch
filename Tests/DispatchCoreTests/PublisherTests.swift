@@ -88,7 +88,7 @@ struct PublisherTests {
     ])
     let files = runner.calls.filter { $0[0] == "rsync" }.map { URL(filePath: $0[4]).lastPathComponent }
     #expect(files == ["Posta-0.4.10.zip", "latest.json", "appcast.xml", "Posta-0.4.10.zip"])
-    #expect(runner.calls.filter { $0[0] == "rsync" }.allSatisfy { $0[3] == "ssh -o RemoteCommand=none" })
+    #expect(runner.calls.filter { $0[0] == "rsync" }.allSatisfy { $0[3] == "ssh -o RemoteCommand=none -o RequestTTY=no" })
   }
 
   @Test func stopsBeforeTheAppcastWhenTheFeedIsWrong() throws {

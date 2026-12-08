@@ -106,7 +106,11 @@ public struct Preflight: Sendable {
     let result = try runner.run("git", ["-C", tap, "rev-parse", "--show-toplevel"])
     let top = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     guard result.succeeded else { throw PipelineError.tapProblem("not a Git repository: \(tap)") }
-    guard top == tap else {
+    // Normalise git's answer the same way: resolvingSymlinksInPath turns /private/tmp into /tmp,
+    // while git prints the /private form.
+    let normalisedTop = URL(filePath: top).resolvingSymlinksInPath().path(percentEncoded: false)
+      .trimmingSuffix("/")
+    guard normalisedTop == tap else {
       throw PipelineError.tapProblem("\(tap) is inside the Git repository \(top), not its top level")
     }
   }
