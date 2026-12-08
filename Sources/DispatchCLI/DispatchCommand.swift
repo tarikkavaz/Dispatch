@@ -9,7 +9,7 @@ struct DispatchCommand: ParsableCommand {
     abstract: "Archive, sign, notarize, staple, package and publish a Mac app.",
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
     version: "0.1.0",
-    subcommands: [Check.self, SetupNotary.self, Release.self, Init.self]
+    subcommands: [Init.self, Check.self, SetupNotary.self, Release.self, Publish.self]
   )
 }
 
@@ -109,6 +109,37 @@ extension DispatchCommand {
         allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg,
         reveal: !noReveal)
       _ = try ReleasePipeline(config: config).run(options)
+    }
+  }
+
+  struct Publish: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Publish a release folder that was already built, without building again.",
+      discussion: """
+        Finishes a release that stopped during the upload, or publishes one built with \
+        `release --no-upload`. Skips what is already served and can be run again.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Option(help: "The release folder. Default: the newest one for the project's current version.")
+    var release: String?
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      let publish = PublishExisting(config: config)
+      let folder: URL
+      if let release {
+        let cwd = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+        folder = URL(filePath: release, directoryHint: .isDirectory, relativeTo: cwd).standardizedFileURL
+      } else {
+        let info = try Preflight(config: config, runner: SystemCommandRunner())
+          .versionInfo(generateProject: false)
+        guard let newest = publish.newestRelease(for: info) else {
+          throw PipelineError.nothingToResume(ReleaseDirectory.baseName(app: config.appName, info: info))
+        }
+        folder = newest
+      }
+      _ = try publish.run(releaseDir: folder)
     }
   }
 

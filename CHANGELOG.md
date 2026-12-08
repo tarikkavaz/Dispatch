@@ -13,5 +13,6 @@
 - A release refuses, before building, a version the appcast already serves or an older one.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - `dispatch init` writes `dispatch.json` from the project files and the values in an existing `scripts/release.sh`. `--print` previews it, `--force` overwrites.
+- `dispatch publish` publishes an already built release folder: finishes a stopped upload or a `--no-upload` build, skips what is already served, refuses other bytes of a served version. Safe to run twice.
 - `xcodegen generate` runs in the folder that holds `project.yml`, so a project in a subfolder works.
 - A signed, notarized and stapled DMG with an `/Applications` link, uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` for website downloads.

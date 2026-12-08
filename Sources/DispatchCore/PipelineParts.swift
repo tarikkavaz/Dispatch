@@ -181,6 +181,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case alreadyServed(version: String, served: String)
   case uploadFailed(String)
   case servedMismatch(url: String, served: String?, expected: String)
+  case appcastDoesNotMatchZip(String)
+  case otherBytesServed(String)
 
   public var description: String {
     switch self {
@@ -215,9 +217,13 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .releaseDirectoryExists(let path): return "Release directory already exists: \(path)"
     case .nothingToResume(let base): return "No release found to resume for \(base)."
     case .alreadyServed(let version, let served):
-      return "The appcast already serves \(served), so \(version) cannot be published. Raise the version: a published version never gets new bytes."
+      return "The appcast already serves \(served), so \(version) cannot be released. Raise the version: a published version never gets new bytes. If an earlier run of this version stopped after uploading, finish it with `dispatch publish`."
     case .uploadFailed(let what):
-      return "\(what) upload failed. Cask not updated. Fix access, then rerun with --resume."
+      return "\(what) upload failed. Cask not updated. Fix access, then finish with `dispatch publish`."
+    case .appcastDoesNotMatchZip(let zip):
+      return "The appcast in the release folder does not describe \(zip) (length differs). Build the release again."
+    case .otherBytesServed(let version):
+      return "The appcast serves \(version) with a different signature: other bytes of this version are already out. Raise the version and release again."
     case .servedMismatch(let url, let served, let expected):
       return "\(url) serves version '\(served ?? "nothing")', expected \(expected). Cask not updated."
     }

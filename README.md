@@ -24,7 +24,10 @@ dispatch setup-notary <apple-id>     # once per app and Mac
 dispatch release                     # the full pipeline
 dispatch release --no-upload         # build and package only
 dispatch release --resume            # continue at notarization
+dispatch publish                     # publish an already built release folder
 ```
+
+`dispatch publish` uploads the newest release folder of the current version (or `--release <folder>`) without building again. It finishes a release that stopped during the upload, or publishes one built with `release --no-upload`. It compares the folder's appcast with the served one: same version and signature means the feeds are out and only the latest copies, the DMG and the cask are done; same version with another signature, or a newer version, is refused. Running it twice is safe.
 
 ## dispatch.json
 
@@ -77,7 +80,7 @@ These environment variables override the matching values, as they did in the rel
 ## Notes
 
 - Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back), `<App>-latest.zip` (a failure only warns), then the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
-- A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped after the appcast upload, bump and commit the cask by hand from the release folder's ZIP hash.
+- A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet.
 

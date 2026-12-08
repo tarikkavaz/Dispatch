@@ -125,6 +125,36 @@ public struct Appcast: Equatable, Sendable {
     firstValue(of: "shortVersionString", in: xml)
   }
 
+  /// The first item of an appcast, local or served.
+  public struct Item: Equatable, Sendable {
+    public var shortVersion: String
+    public var bundleVersion: String
+    public var minimumSystemVersion: String?
+    public var downloadURL: String?
+    public var edSignature: String?
+    public var length: Int?
+  }
+
+  public static func firstItem(in xml: String) -> Item? {
+    guard let doc = try? XMLDocument(xmlString: xml),
+      let short = firstValue(of: "shortVersionString", in: doc),
+      let bundle = firstValue(of: "version", in: doc)
+    else { return nil }
+    let enclosure = (try? doc.nodes(forXPath: "//*[local-name()='enclosure']"))?.first as? XMLElement
+    func attribute(_ name: String) -> String? {
+      enclosure?.attributes?.first { $0.name == name || $0.localName == name }?.stringValue
+    }
+    return Item(
+      shortVersion: short, bundleVersion: bundle,
+      minimumSystemVersion: firstValue(of: "minimumSystemVersion", in: doc),
+      downloadURL: attribute("url"), edSignature: attribute("sparkle:edSignature"),
+      length: attribute("length").flatMap { Int($0) })
+  }
+
+  private static func firstValue(of localName: String, in doc: XMLDocument) -> String? {
+    (try? doc.nodes(forXPath: "//*[local-name()='\(localName)']"))?.first?.stringValue
+  }
+
   private static func firstValue(of localName: String, in xml: String) -> String? {
     guard let doc = try? XMLDocument(xmlString: xml),
       let node = try? doc.nodes(forXPath: "//*[local-name()='\(localName)']").first
