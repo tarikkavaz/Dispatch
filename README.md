@@ -2,7 +2,7 @@
 
 One release CLI for our Mac apps: archive, sign, notarize, staple, ZIP and DMG, Sparkle appcast, upload to casks.example.com and the Homebrew cask bump. It replaces the `scripts/release.sh` copy in every app repo.
 
-Status: skeleton. Only `dispatch check` runs, and it only prints the resolved config.
+Status: `check`, `setup-notary` and `release --no-upload` work (build, verify, notarize, staple, ZIP, `latest.json`, appcast). Uploading, the cask bump and the DMG are not implemented yet, so apps still publish with their own `scripts/release.sh`.
 
 ## Install
 
@@ -67,7 +67,15 @@ A `script` build (VirtualRemote):
 }
 ```
 
-These environment variables override the matching values, as they did in the release scripts: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`.
+These environment variables override the matching values, as they did in the release scripts: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`.
+
+`--config <file>` reads another config file instead of the repository's `dispatch.json`, for trying Dispatch on an app before committing a config to it.
+
+## Notes
+
+- `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, which is the marketing version in Posta and the build number in the other apps.
+- An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
+- The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (`Native-*` for NativeKeys), or in `.build/artifacts` for a `script` build.
 
 ## Develop
 

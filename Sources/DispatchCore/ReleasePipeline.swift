@@ -1,0 +1,264 @@
+import Foundation
+
+public struct ReleaseOptions: Sendable {
+  public var allowDirty = false
+  public var upload = true
+  public var resume = false
+  public var dmg = true
+
+  public init(allowDirty: Bool = false, upload: Bool = true, resume: Bool = false, dmg: Bool = true) {
+    self.allowDirty = allowDirty
+    self.upload = upload
+    self.resume = resume
+    self.dmg = dmg
+  }
+}
+
+/// What a release leaves on disk.
+public struct ReleaseOutput: Sendable {
+  public var releaseDirectory: URL
+  public var app: URL
+  public var finalZip: URL
+  public var uploadZip: URL
+  public var sha256: String
+  public var latestJSON: URL?
+  public var appcast: URL
+  public var bundle: BundleInfo
+}
+
+/// Build, verify, notarize, staple and package one release, then write `latest.json` and the
+/// appcast. Uploading, the cask bump (milestone 4) and the DMG (milestone 5) come later.
+public struct ReleasePipeline: Sendable {
+  public let config: ResolvedConfig
+  public let runner: any CommandRunning
+  public let environment: [String: String]
+
+  public init(
+    config: ResolvedConfig, runner: any CommandRunning = SystemCommandRunner(),
+    environment: [String: String] = ProcessInfo.processInfo.environment
+  ) {
+    self.config = config
+    self.runner = runner
+    self.environment = environment
+  }
+
+  public func run(_ options: ReleaseOptions, now: Date = Date()) throws -> ReleaseOutput {
+    guard !options.upload else { throw PipelineError.uploadNotImplemented }
+    if options.dmg && config.makeDMG {
+      Console.warn("The DMG is not implemented yet (milestone 5). Building the ZIP only.")
+    }
+
+    if !options.resume && !options.allowDirty {
+      let status = try runner.checked("git", ["status", "--short"], in: config.repoRoot)
+      guard status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw PipelineError.dirtyWorktree
+      }
+    }
+
+    let preflight = try Preflight(config: config, runner: runner, environment: environment)
+      .run(upload: options.upload, generateProject: !options.resume)
+    let info = preflight.info
+    let app = config.appName
+
+    let base = ReleaseDirectory.baseName(app: app, info: info)
+    let releaseDir: URL
+    if options.resume {
+      let names =
+        (try? FileManager.default.contentsOfDirectory(
+          atPath: config.releasesRoot.path(percentEncoded: false))) ?? []
+      guard let name = ReleaseDirectory.newest(in: names, base: base) else {
+        throw PipelineError.nothingToResume(base)
+      }
+      releaseDir = config.releasesRoot.appending(path: name)
+    } else {
+      releaseDir = config.releasesRoot.appending(
+        path: ReleaseDirectory.timestamped(base: base, date: now))
+    }
+    let name = releaseDir.lastPathComponent
+    let archive = releaseDir.appending(path: "\(name).xcarchive")
+    let export = releaseDir.appending(path: "export")
+    let appURL = export.appending(path: "\(app).app")
+    let fm = FileManager.default
+
+    if options.resume {
+      guard fm.fileExists(atPath: path(appURL)) else { throw PipelineError.notFound(path(appURL)) }
+      Console.step("Resuming \(app) \(info.version) (\(info.buildNumber)) from \(name)")
+    } else {
+      guard !fm.fileExists(atPath: path(releaseDir)) else {
+        throw PipelineError.releaseDirectoryExists(path(releaseDir))
+      }
+      try fm.createDirectory(at: releaseDir, withIntermediateDirectories: true)
+      try build(info: info, archive: archive, export: export, appURL: appURL)
+    }
+
+    let bundle = try verify(appURL: appURL, info: info)
+    try notarize(appURL: appURL, releaseDir: releaseDir, name: name)
+
+    Console.step("Creating the final ZIP")
+    let finalZip = releaseDir.appending(path: "\(name).zip")
+    try? fm.removeItem(at: finalZip)
+    try runner.checked("ditto", ["-c", "-k", "--keepParent", path(appURL), path(finalZip)])
+    try runner.checked("unzip", ["-tq", path(finalZip)])
+    let uploadZip = releaseDir.appending(path: "\(app)-\(info.version).zip")
+    try? fm.removeItem(at: uploadZip)
+    try fm.copyItem(at: finalZip, to: uploadZip)
+    let sha = try FileDigest.sha256(of: uploadZip)
+
+    let feeds = try writeFeeds(
+      info: info, bundle: bundle, uploadZip: uploadZip, releaseDir: releaseDir,
+      sparkleBin: preflight.sparkleBin, now: now)
+
+    cleanUpLaunchServices()
+    let output = ReleaseOutput(
+      releaseDirectory: releaseDir, app: appURL, finalZip: finalZip, uploadZip: uploadZip,
+      sha256: sha, latestJSON: feeds.latestJSON, appcast: feeds.appcast, bundle: bundle)
+    printSummary(output, info: info)
+    _ = try? runner.run("open", ["-R", path(finalZip)], mode: .silent)
+    return output
+  }
+
+  // MARK: Steps
+
+  func build(info: VersionInfo, archive: URL, export: URL, appURL: URL) throws {
+    switch config.buildKind {
+    case .xcodeproj, .xcodegen:
+      Console.step("Archiving \(config.appName) \(info.version) (\(info.buildNumber))")
+      try runner.checked(
+        "xcodebuild",
+        [
+          "-project", path(config.projectPath!), "-scheme", config.scheme!,
+          "-configuration", "Release", "-destination", "generic/platform=macOS",
+          "-archivePath", path(archive), "-allowProvisioningUpdates", "archive",
+        ], in: config.repoRoot, mode: .stream)
+      Console.step("Exporting and signing with Developer ID")
+      try runner.checked(
+        "xcodebuild",
+        [
+          "-exportArchive", "-archivePath", path(archive), "-exportPath", path(export),
+          "-exportOptionsPlist", path(config.exportOptionsPath!), "-allowProvisioningUpdates",
+        ], in: config.repoRoot, mode: .stream)
+    case .script:
+      Console.step("Building \(config.appName) \(info.version) (\(info.buildNumber))")
+      try runner.checked("/bin/sh", ["-c", config.buildCommand!], in: config.repoRoot, mode: .stream)
+      let built = config.builtAppPath!
+      guard FileManager.default.fileExists(atPath: path(built)) else {
+        throw PipelineError.notFound(path(built))
+      }
+      // Copy into the release folder, so --resume finds it after a later build replaced the original.
+      try FileManager.default.createDirectory(at: export, withIntermediateDirectories: true)
+      try runner.checked("ditto", [path(built), path(appURL)])
+    }
+  }
+
+  func verify(appURL: URL, info: VersionInfo) throws -> BundleInfo {
+    Console.step("Verifying signature, hardened runtime and architectures")
+    guard FileManager.default.fileExists(atPath: path(appURL)) else {
+      throw PipelineError.notFound(path(appURL))
+    }
+    let bundle = try BundleInfo(app: appURL)
+    guard bundle.shortVersion == info.version else {
+      throw PipelineError.versionMismatch(expected: info.version, inApp: bundle.shortVersion)
+    }
+    try runner.checked("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path(appURL)], mode: .stream)
+    let details = try runner.checked("codesign", ["-dv", "--verbose=4", path(appURL)], mode: .captureMerged)
+    try Signing.check(details: details, identity: config.signingIdentity)
+    let executable = appURL.appending(path: "Contents/MacOS/\(bundle.executable)")
+    let archs = try runner.checked("lipo", ["-archs", path(executable)])
+    let missing = Signing.missingArchitectures(lipoOutput: archs)
+    guard missing.isEmpty else { throw PipelineError.notUniversal(missing) }
+    Console.info("Version \(bundle.shortVersion), CFBundleVersion \(bundle.bundleVersion), architectures: \(archs.trimmingCharacters(in: .whitespacesAndNewlines))")
+    return bundle
+  }
+
+  func notarize(appURL: URL, releaseDir: URL, name: String) throws {
+    Console.step("Submitting to Apple and waiting for notarization")
+    let submission = releaseDir.appending(path: "\(name)-notarization.zip")
+    let resultFile = releaseDir.appending(path: "notarization-result.json")
+    try? FileManager.default.removeItem(at: submission)
+    try runner.checked("ditto", ["-c", "-k", "--keepParent", path(appURL), path(submission)])
+    let submit = try runner.run(
+      "xcrun",
+      [
+        "notarytool", "submit", path(submission), "--keychain-profile", config.notaryProfile,
+        "--wait", "--output-format", "json",
+      ])
+    try Data(submit.output.utf8).write(to: resultFile)
+    Console.info(submit.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    let result = NotaryResult.parse(submit.output)
+    guard submit.succeeded, result?.accepted == true else {
+      if let id = result?.id {
+        let log = releaseDir.appending(path: "notarization-log.json")
+        _ = try? runner.run(
+          "xcrun", ["notarytool", "log", id, "--keychain-profile", config.notaryProfile, path(log)],
+          mode: .stream)
+      }
+      throw PipelineError.notarizationRejected(path(resultFile))
+    }
+
+    Console.step("Stapling and validating the notarization ticket")
+    try runner.checked("xcrun", ["stapler", "staple", path(appURL)], mode: .stream)
+    try runner.checked("xcrun", ["stapler", "validate", path(appURL)], mode: .stream)
+    try runner.checked("spctl", ["--assess", "--type", "execute", "--verbose=2", path(appURL)], mode: .stream)
+    try runner.checked("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path(appURL)], mode: .stream)
+  }
+
+  func writeFeeds(
+    info: VersionInfo, bundle: BundleInfo, uploadZip: URL, releaseDir: URL, sparkleBin: URL,
+    now: Date
+  ) throws -> (latestJSON: URL?, appcast: URL) {
+    Console.step("Writing latest.json and appcast.xml")
+    let changelog = try Changelog(contentsOf: config.changelogPath)
+    var latestURL: URL?
+    if config.feedURL != nil {
+      let url = releaseDir.appending(path: "latest.json")
+      let notes = changelog.firstBullet(for: info.version) ?? ""
+      try LatestJSON(version: info.version, notes: notes).encoded().write(to: url)
+      latestURL = url
+    }
+    let signOutput = try runner.checked(
+      sparkleBin.appending(path: "sign_update").path(percentEncoded: false), [path(uploadZip)])
+    let appcast = Appcast(
+      appName: config.appName, shortVersion: bundle.shortVersion,
+      bundleVersion: bundle.bundleVersion, minimumSystemVersion: info.minimumSystemVersion,
+      notesHTML: try changelog.html(for: info.version),
+      downloadURL: config.downloadURLPrefix + uploadZip.lastPathComponent,
+      signature: try SparkleSignature(signUpdateOutput: signOutput), date: now)
+    let appcastURL = releaseDir.appending(path: "appcast.xml")
+    try Data(try appcast.xml().utf8).write(to: appcastURL)
+    return (latestURL, appcastURL)
+  }
+
+  /// Every export registers its copy of the app with Launch Services, and Spotlight and
+  /// notifications can then take the icon from an old copy. Keep only the installed app registered.
+  func cleanUpLaunchServices() {
+    let lsregister =
+      "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    guard runner.isAvailable(lsregister) else { return }
+    let appName = "\(config.appName).app"
+    let fm = FileManager.default
+    guard let walker = fm.enumerator(at: config.releasesRoot, includingPropertiesForKeys: nil)
+    else { return }
+    var copies: [URL] = []
+    for case let url as URL in walker where url.lastPathComponent == appName {
+      copies.append(url)
+      walker.skipDescendants()
+    }
+    for copy in copies { _ = try? runner.run(lsregister, ["-u", path(copy)], mode: .silent) }
+    let installed = "/Applications/\(appName)"
+    if fm.fileExists(atPath: installed) {
+      _ = try? runner.run(lsregister, ["-f", installed], mode: .silent)
+    }
+    Console.info("Unregistered \(copies.count) release copies of \(appName) from Launch Services.")
+  }
+
+  func printSummary(_ output: ReleaseOutput, info: VersionInfo) {
+    Console.info("")
+    Console.info("\(config.appName) \(info.version) (\(output.bundle.bundleVersion)) is signed, notarized, stapled and packaged.")
+    Console.info("Upload ZIP: \(path(output.uploadZip))")
+    if let latest = output.latestJSON { Console.info("latest.json: \(path(latest))") }
+    Console.info("appcast.xml: \(path(output.appcast))")
+    Console.info("SHA-256: \(output.sha256)")
+  }
+
+  private func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+}

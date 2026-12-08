@@ -18,10 +18,23 @@ struct RepoOptions: ParsableArguments {
   @Option(name: .customLong("repo"), help: "The app repository. Default: the current directory.")
   var repoPath: String?
 
+  @Option(name: .customLong("config"), help: "The config file. Default: dispatch.json in the repository.")
+  var configPath: String?
+
   func resolvedConfig() throws -> ResolvedConfig {
-    let root = URL(filePath: repoPath ?? FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+    let cwd = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+    let root = URL(filePath: repoPath ?? ".", directoryHint: .isDirectory, relativeTo: cwd)
       .standardizedFileURL
-    let config = try AppConfig.load(repoRoot: root)
+    let config: AppConfig
+    if let configPath {
+      let url = URL(filePath: configPath, relativeTo: cwd)
+      guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
+        throw ConfigError.notFound(url.path(percentEncoded: false))
+      }
+      config = try AppConfig.decode(data)
+    } else {
+      config = try AppConfig.load(repoRoot: root)
+    }
     return try ResolvedConfig(
       config: config, repoRoot: root, environment: ProcessInfo.processInfo.environment)
   }
@@ -41,11 +54,14 @@ extension DispatchCommand {
 
     func run() throws {
       let config = try repo.resolvedConfig()
-      // Milestone 1 prints the resolved config. Milestone 3 adds the Keychain, notary, Sparkle,
-      // tap and changelog checks.
-      print("App: \(config.appName) (\(config.buildKind.rawValue))")
+      let result = try Preflight(config: config, runner: SystemCommandRunner())
+        .run(upload: true, generateProject: false)
+      print("Release prerequisites are ready.")
+      print("App: \(config.appName) \(result.info.version) (\(result.info.buildNumber)), \(config.buildKind.rawValue)")
+      print("Minimum macOS: \(result.info.minimumSystemVersion) (cask \(result.macOSSymbol))")
       print("Signing identity: \(config.signingIdentity)")
       print("Notary profile: \(config.notaryProfile)")
+      print("Sparkle tools: \(result.sparkleBin.path(percentEncoded: false))")
       print("Upload target: \(config.uploadTarget)")
       print("Appcast: \(config.appcastURL)")
       if let feed = config.feedURL { print("latest.json: \(feed)") }
@@ -63,7 +79,17 @@ extension DispatchCommand {
     @Argument(help: "Your Apple ID. The app-specific password is asked for securely.")
     var appleID: String
 
-    func run() throws { throw NotImplemented(command: "setup-notary") }
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      print("Creating Keychain profile \(config.notaryProfile) for team \(config.teamID).")
+      print("Use an app-specific password when prompted.")
+      try SystemCommandRunner().checked(
+        "xcrun",
+        [
+          "notarytool", "store-credentials", config.notaryProfile, "--apple-id", appleID,
+          "--team-id", config.teamID,
+        ], mode: .stream)
+    }
   }
 
   struct Release: ParsableCommand {
@@ -80,7 +106,12 @@ extension DispatchCommand {
     @Flag(help: "Skip the DMG for this release.")
     var noDmg = false
 
-    func run() throws { throw NotImplemented(command: "release") }
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      let options = ReleaseOptions(
+        allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg)
+      _ = try ReleasePipeline(config: config).run(options)
+    }
   }
 
   struct Init: ParsableCommand {

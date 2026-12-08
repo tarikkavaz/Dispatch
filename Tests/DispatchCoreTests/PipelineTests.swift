@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+
+@testable import DispatchCore
+
+struct PipelinePartsTests {
+  @Test func parsesBuildSettings() throws {
+    let output = """
+      Build settings for action build and target Posta:
+          CURRENT_PROJECT_VERSION = 1
+          MACOSX_DEPLOYMENT_TARGET = 14.0
+          MARKETING_VERSION = 0.4.10
+          MARKETING_VERSION_EXTRA = nope
+      """
+    #expect(
+      try VersionInfo.parse(buildSettings: output)
+        == VersionInfo(version: "0.4.10", buildNumber: "1", minimumSystemVersion: "14.0"))
+    #expect(throws: PipelineError.missingBuildSetting("MARKETING_VERSION")) {
+      try VersionInfo.parse(buildSettings: "    CURRENT_PROJECT_VERSION = 1")
+    }
+  }
+
+  @Test func checksSigningDetails() throws {
+    let identity = "Developer ID Application: Test (TEAM)"
+    let good = """
+      CodeDirectory v=20500 size=1234 flags=0x10000(runtime) hashes=30+7 location=embedded
+      Authority=Developer ID Application: Test (TEAM)
+      Authority=Developer ID Certification Authority
+      """
+    try Signing.check(details: good, identity: identity)
+    #expect(throws: PipelineError.noHardenedRuntime) {
+      try Signing.check(details: good.replacingOccurrences(of: "(runtime)", with: "(none)"), identity: identity)
+    }
+    #expect(throws: PipelineError.wrongSigningIdentity("Other")) {
+      try Signing.check(details: good, identity: "Other")
+    }
+  }
+
+  @Test func findsMissingArchitectures() {
+    #expect(Signing.missingArchitectures(lipoOutput: "x86_64 arm64\n").isEmpty)
+    #expect(Signing.missingArchitectures(lipoOutput: "arm64\n") == ["x86_64"])
+  }
+
+  @Test func parsesNotaryResult() {
+    let output = """
+      Conducting pre-submission checks for Posta.zip and initiating connection to the Apple notary service...
+      {"id":"abc-123","status":"Accepted","message":"Processing complete"}
+      """
+    let result = NotaryResult.parse(output)
+    #expect(result?.id == "abc-123")
+    #expect(result?.accepted == true)
+    #expect(NotaryResult.parse(#"{"id":"x","status":"Invalid"}"#)?.accepted == false)
+    #expect(NotaryResult.parse("no json") == nil)
+  }
+
+  @Test func picksTheNewestReleaseToResume() {
+    let names = [
+      "Posta-0.4.10-1-20261208-110000", "Posta-0.4.10-1-20261208-120000",
+      "Posta-0.4.10-12-20261208-130000", "Posta-0.4.1-1-20261208-140000", ".DS_Store",
+    ]
+    #expect(ReleaseDirectory.newest(in: names, base: "Posta-0.4.10-1") == "Posta-0.4.10-1-20261208-120000")
+    #expect(ReleaseDirectory.newest(in: names, base: "Posta-0.5.0-1") == nil)
+  }
+
+  @Test func timestampedName() {
+    let date = Date(timeIntervalSince1970: 0)
+    let name = ReleaseDirectory.timestamped(base: "A-1-2", date: date)
+    #expect(name.wholeMatch(of: /A-1-2-\d{8}-\d{6}/) != nil)
+  }
+
+  @Test func hashesFiles() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "dispatch-sha-\(UUID().uuidString)")
+    try Data("abc".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    #expect(try FileDigest.sha256(of: url) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+  }
+}
+
+/// Answers each tool with a canned result and records what ran.
+final class FakeRunner: CommandRunning, @unchecked Sendable {
+  var responses: [String: CommandResult] = [:]
+  var missingTools: Set<String> = []
+  private(set) var calls: [[String]] = []
+
+  func run(_ tool: String, _ arguments: [String], in directory: URL?, mode: OutputMode) throws
+    -> CommandResult
+  {
+    calls.append([tool] + arguments)
+    let key = ([URL(filePath: tool).lastPathComponent] + arguments.prefix(1)).joined(separator: " ")
+    return responses[key] ?? responses[URL(filePath: tool).lastPathComponent] ?? CommandResult(status: 0)
+  }
+
+  func isAvailable(_ tool: String) -> Bool { !missingTools.contains(tool) }
+}
+
+struct PreflightTests {
+  let tmp: URL
+  let config: ResolvedConfig
+  let identity = Defaults.standard().signingIdentity
+
+  init() throws {
+    tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-\(UUID().uuidString)")
+    let repo = tmp.appending(path: "repo")
+    try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    try "## [1.2.0] - 2026-12-08\n\n- First.\n".write(
+      to: repo.appending(path: "CHANGELOG.md"), atomically: true, encoding: .utf8)
+    let plist: [String: Any] = [
+      "CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "52", "LSMinimumSystemVersion": "14.0",
+    ]
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+      .write(to: repo.appending(path: "Info.plist"))
+    let tap = tmp.appending(path: "tap")
+    try FileManager.default.createDirectory(at: tap, withIntermediateDirectories: true)
+    let app = AppConfig(
+      app: "Demo",
+      build: .init(kind: .script, command: "true", appPath: "build/Demo.app", infoPlist: "Info.plist"))
+    config = try ResolvedConfig(
+      config: app, repoRoot: repo, environment: ["TAP_DIR": tap.path(percentEncoded: false)])
+  }
+
+  func runner() -> FakeRunner {
+    let runner = FakeRunner()
+    runner.responses["security find-identity"] = CommandResult(status: 0, output: "1) ABC \"\(identity)\"\n")
+    runner.responses["git -C"] = CommandResult(
+      status: 0, output: config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false) + "\n")
+    return runner
+  }
+
+  @Test func passesWithEverythingInPlace() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let result = try Preflight(config: config, runner: runner(), environment: ["SPARKLE_BIN": "/sparkle"])
+      .run(upload: true, generateProject: false)
+    #expect(result.info == VersionInfo(version: "1.2.0", buildNumber: "52", minimumSystemVersion: "14.0"))
+    #expect(result.macOSSymbol == ":sonoma")
+    #expect(result.sparkleBin.path() == "/sparkle")
+  }
+
+  @Test func reportsEachMissingPrerequisite() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let env = ["SPARKLE_BIN": "/sparkle"]
+
+    let noRsync = runner()
+    noRsync.missingTools = ["rsync"]
+    #expect(throws: PipelineError.toolMissing("rsync")) {
+      try Preflight(config: config, runner: noRsync, environment: env).run(upload: true, generateProject: false)
+    }
+
+    let noIdentity = runner()
+    noIdentity.responses["security find-identity"] = CommandResult(status: 0, output: "0 valid identities found\n")
+    #expect(throws: PipelineError.identityMissing(identity)) {
+      try Preflight(config: config, runner: noIdentity, environment: env).run(upload: true, generateProject: false)
+    }
+
+    let noProfile = runner()
+    noProfile.responses["xcrun notarytool"] = CommandResult(status: 1)
+    #expect(throws: PipelineError.notaryProfileInvalid("Demo-notary")) {
+      try Preflight(config: config, runner: noProfile, environment: env).run(upload: true, generateProject: false)
+    }
+
+    let noKey = runner()
+    noKey.responses["generate_keys -p"] = CommandResult(status: 1)
+    #expect(throws: PipelineError.sparkleKeyMissing) {
+      try Preflight(config: config, runner: noKey, environment: env).run(upload: true, generateProject: false)
+    }
+
+    let nestedTap = runner()
+    nestedTap.responses["git -C"] = CommandResult(status: 0, output: "/somewhere/else\n")
+    #expect(throws: PipelineError.self) {
+      try Preflight(config: config, runner: nestedTap, environment: env).run(upload: true, generateProject: false)
+    }
+  }
+
+  @Test func sparkleBinForScriptBuildsIsSwiftPMArtifacts() {
+    let bin = Preflight.sparkleBin(config: config, environment: [:])
+    #expect(bin?.path().hasSuffix("repo/.build/artifacts/sparkle/Sparkle/bin") == true)
+  }
+}
