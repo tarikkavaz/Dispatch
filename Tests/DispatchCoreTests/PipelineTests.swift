@@ -39,6 +39,36 @@ struct PipelinePartsTests {
   @Test func findsMissingArchitectures() {
     #expect(Signing.missingArchitectures(lipoOutput: "x86_64 arm64\n").isEmpty)
     #expect(Signing.missingArchitectures(lipoOutput: "arm64\n") == ["x86_64"])
+    #expect(Signing.missingArchitectures(lipoOutput: "arm64\n", required: ["arm64"]).isEmpty)
+    #expect(Signing.missingArchitectures(lipoOutput: "x86_64\n", required: ["arm64"]) == ["arm64"])
+  }
+
+  @Test func requiresX86OnlyBelowMacOS27() {
+    let universal = ["arm64", "x86_64"]
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "14.0") == universal)
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "26.4") == universal)
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "27.0") == ["arm64"])
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "27") == ["arm64"])
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "28.1") == ["arm64"])
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "") == universal)
+    #expect(Signing.requiredArchitectures(forDeploymentTarget: "garbage") == universal)
+  }
+
+  @Test func readsMinimumSystemVersionFromBuiltApp() throws {
+    let app = FileManager.default.temporaryDirectory
+      .appending(path: "dispatch-test-\(UUID().uuidString)/Test.app")
+    defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
+    let contents = app.appending(path: "Contents")
+    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+    var plist: [String: Any] = [
+      "CFBundleShortVersionString": "1.0", "CFBundleVersion": "7", "CFBundleExecutable": "Test",
+    ]
+    let url = contents.appending(path: "Info.plist")
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+    #expect(try BundleInfo(app: app).minimumSystemVersion == nil)
+    plist["LSMinimumSystemVersion"] = "27.0"
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+    #expect(try BundleInfo(app: app).minimumSystemVersion == "27.0")
   }
 
   @Test func parsesNotaryResult() {

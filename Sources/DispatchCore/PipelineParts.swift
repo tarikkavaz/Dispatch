@@ -59,11 +59,17 @@ public struct BundleInfo: Equatable, Sendable {
   public var shortVersion: String
   public var bundleVersion: String
   public var executable: String
+  /// `LSMinimumSystemVersion`, which Xcode fills from `MACOSX_DEPLOYMENT_TARGET`.
+  public var minimumSystemVersion: String?
 
-  public init(shortVersion: String, bundleVersion: String, executable: String) {
+  public init(
+    shortVersion: String, bundleVersion: String, executable: String,
+    minimumSystemVersion: String? = nil
+  ) {
     self.shortVersion = shortVersion
     self.bundleVersion = bundleVersion
     self.executable = executable
+    self.minimumSystemVersion = minimumSystemVersion
   }
 
   public init(app: URL) throws {
@@ -78,6 +84,9 @@ public struct BundleInfo: Equatable, Sendable {
     shortVersion = try value("CFBundleShortVersionString")
     bundleVersion = try value("CFBundleVersion")
     executable = try value("CFBundleExecutable")
+    minimumSystemVersion = (plist["LSMinimumSystemVersion"] as? String).flatMap {
+      $0.isEmpty ? nil : $0
+    }
   }
 
   static func dictionary(at url: URL) throws -> [String: Any] {
@@ -96,6 +105,15 @@ public enum Signing {
       throw PipelineError.wrongSigningIdentity(identity)
     }
     guard details.contains(/flags=.*\(runtime\)/) else { throw PipelineError.noHardenedRuntime }
+  }
+
+  /// The architectures a release must contain for a deployment target. macOS 27 and later run
+  /// only on Apple silicon, so their builds are arm64-only; older targets must be universal.
+  /// An unparsable target falls back to universal, the stricter check.
+  public static func requiredArchitectures(forDeploymentTarget target: String) -> [String] {
+    let major = target.split(separator: ".").first.flatMap { Int($0) }
+    guard let major, major >= 27 else { return ["arm64", "x86_64"] }
+    return ["arm64"]
   }
 
   /// The architectures from `required` that `lipo -archs` output lacks.
@@ -209,7 +227,7 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
       return "The exported app is not signed with the expected identity: \(identity)"
     case .noHardenedRuntime: return "The exported app is not signed with the hardened runtime."
     case .notUniversal(let missing):
-      return "The exported app is not universal. Missing: \(missing.joined(separator: ", "))"
+      return "The exported app lacks required architectures. Missing: \(missing.joined(separator: ", "))"
     case .versionMismatch(let expected, let inApp):
       return "The built app is version \(inApp), the build settings say \(expected)."
     case .notarizationRejected(let resultPath):

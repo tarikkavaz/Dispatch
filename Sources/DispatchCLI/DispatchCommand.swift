@@ -54,6 +54,8 @@ extension DispatchCommand {
       print("Release prerequisites are ready.")
       print("App: \(config.appName) \(result.info.version) (\(result.info.buildNumber)), \(config.buildKind.rawValue)")
       print("Minimum macOS: \(result.info.minimumSystemVersion) (cask \(result.macOSSymbol))")
+      let archs = Signing.requiredArchitectures(forDeploymentTarget: result.info.minimumSystemVersion)
+      print("Required architectures: \(archs.joined(separator: ", "))")
       print("Signing identity: \(config.signingIdentity)")
       print("Notary profile: \(config.notaryProfile)")
       print("Sparkle tools: \(result.sparkleBin.path(percentEncoded: false))")

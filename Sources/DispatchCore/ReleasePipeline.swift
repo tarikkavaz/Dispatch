@@ -199,7 +199,10 @@ public struct ReleasePipeline: Sendable {
     try Signing.check(details: details, identity: config.signingIdentity)
     let executable = appURL.appending(path: "Contents/MacOS/\(bundle.executable)")
     let archs = try runner.checked("lipo", ["-archs", path(executable)])
-    let missing = Signing.missingArchitectures(lipoOutput: archs)
+    // The built app's own minimum wins; the build settings are the fallback.
+    let target = bundle.minimumSystemVersion ?? info.minimumSystemVersion
+    let required = Signing.requiredArchitectures(forDeploymentTarget: target)
+    let missing = Signing.missingArchitectures(lipoOutput: archs, required: required)
     guard missing.isEmpty else { throw PipelineError.notUniversal(missing) }
     Console.info("Version \(bundle.shortVersion), CFBundleVersion \(bundle.bundleVersion), architectures: \(archs.trimmingCharacters(in: .whitespacesAndNewlines))")
     return bundle

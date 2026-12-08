@@ -88,6 +88,7 @@ These environment variables override the matching values, as they did in the rel
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet.
 
 - `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, which is the marketing version in Posta and the build number in the other apps.
+- Required architectures follow the built app's `LSMinimumSystemVersion` (the build settings' `MACOSX_DEPLOYMENT_TARGET` if it is missing): below macOS 27 the app must be universal (`arm64` and `x86_64`), macOS 27 and later run only on Apple silicon, so `arm64` alone is enough. `check` prints which ones it will require.
 - An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
 - The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (`Native-*` for NativeKeys), or in `.build/artifacts` for a `script` build.
 
