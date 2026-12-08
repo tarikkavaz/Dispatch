@@ -9,3 +9,7 @@
 - `dispatch setup-notary <apple-id>` stores the app's notary profile.
 - `dispatch release --no-upload` builds (Xcode project, XcodeGen or the app's own script), verifies signature, hardened runtime and architectures, notarizes, staples, zips and writes `latest.json` and `appcast.xml`. `--resume` continues at notarization.
 - `--config <file>` reads a config from outside the repository.
+- `dispatch release` publishes: uploads the ZIP, `latest.json` and `appcast.xml` with a read-back of each feed, uploads `<App>-latest.zip`, and bumps and commits the cask in the tap.
+- A release refuses, before building, a version the appcast already serves or an older one.
+- `--no-reveal` skips revealing the final ZIP in Finder.
+- A signed, notarized and stapled DMG with an `/Applications` link, uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` for website downloads.

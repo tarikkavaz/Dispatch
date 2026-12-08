@@ -80,12 +80,15 @@ struct PipelinePartsTests {
 final class FakeRunner: CommandRunning, @unchecked Sendable {
   var responses: [String: CommandResult] = [:]
   var missingTools: Set<String> = []
+  /// Consulted first; return nil to fall back to `responses`.
+  var handler: (([String]) -> CommandResult?)?
   private(set) var calls: [[String]] = []
 
   func run(_ tool: String, _ arguments: [String], in directory: URL?, mode: OutputMode) throws
     -> CommandResult
   {
     calls.append([tool] + arguments)
+    if let result = handler?([tool] + arguments) { return result }
     let key = ([URL(filePath: tool).lastPathComponent] + arguments.prefix(1)).joined(separator: " ")
     return responses[key] ?? responses[URL(filePath: tool).lastPathComponent] ?? CommandResult(status: 0)
   }

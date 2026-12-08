@@ -5,12 +5,18 @@ public struct ReleaseOptions: Sendable {
   public var upload = true
   public var resume = false
   public var dmg = true
+  /// Reveal the final ZIP in Finder at the end.
+  public var reveal = true
 
-  public init(allowDirty: Bool = false, upload: Bool = true, resume: Bool = false, dmg: Bool = true) {
+  public init(
+    allowDirty: Bool = false, upload: Bool = true, resume: Bool = false, dmg: Bool = true,
+    reveal: Bool = true
+  ) {
     self.allowDirty = allowDirty
     self.upload = upload
     self.resume = resume
     self.dmg = dmg
+    self.reveal = reveal
   }
 }
 
@@ -23,11 +29,14 @@ public struct ReleaseOutput: Sendable {
   public var sha256: String
   public var latestJSON: URL?
   public var appcast: URL
+  public var dmg: URL?
   public var bundle: BundleInfo
+  public var uploaded: Bool
+  public var caskUpdated: Bool
 }
 
-/// Build, verify, notarize, staple and package one release, then write `latest.json` and the
-/// appcast. Uploading, the cask bump (milestone 4) and the DMG (milestone 5) come later.
+/// Build, verify, notarize, staple and package one release, write `latest.json` and the appcast,
+/// upload them and bump the cask. The DMG (milestone 5) comes later.
 public struct ReleasePipeline: Sendable {
   public let config: ResolvedConfig
   public let runner: any CommandRunning
@@ -43,11 +52,7 @@ public struct ReleasePipeline: Sendable {
   }
 
   public func run(_ options: ReleaseOptions, now: Date = Date()) throws -> ReleaseOutput {
-    guard !options.upload else { throw PipelineError.uploadNotImplemented }
-    if options.dmg && config.makeDMG {
-      Console.warn("The DMG is not implemented yet (milestone 5). Building the ZIP only.")
-    }
-
+    let makeDMG = options.dmg && config.makeDMG
     if !options.resume && !options.allowDirty {
       let status = try runner.checked("git", ["status", "--short"], in: config.repoRoot)
       guard status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -59,6 +64,9 @@ public struct ReleasePipeline: Sendable {
       .run(upload: options.upload, generateProject: !options.resume)
     let info = preflight.info
     let app = config.appName
+    let publisher = Publisher(config: config, runner: runner)
+    // Before the build, so a version that is already out fails in seconds, not after notarization.
+    if options.upload { try publisher.checkNotServed(version: info.version) }
 
     let base = ReleaseDirectory.baseName(app: app, info: info)
     let releaseDir: URL
@@ -108,12 +116,26 @@ public struct ReleasePipeline: Sendable {
       info: info, bundle: bundle, uploadZip: uploadZip, releaseDir: releaseDir,
       sparkleBin: preflight.sparkleBin, now: now)
 
+    // Before any upload, so a DMG that fails notarization stops the release with nothing published.
+    let dmg = makeDMG ? try buildDMG(appURL: appURL, releaseDir: releaseDir, version: info.version) : nil
+
+    var caskUpdated = false
+    if options.upload {
+      try publisher.upload(
+        zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast,
+        version: info.version, bundleVersion: bundle.bundleVersion)
+      if let dmg { publisher.uploadDMG(dmg, version: info.version) }
+      caskUpdated = try publisher.bumpCask(
+        version: info.version, sha256: sha, macOS: preflight.macOSSymbol)
+    }
+
     cleanUpLaunchServices()
     let output = ReleaseOutput(
       releaseDirectory: releaseDir, app: appURL, finalZip: finalZip, uploadZip: uploadZip,
-      sha256: sha, latestJSON: feeds.latestJSON, appcast: feeds.appcast, bundle: bundle)
+      sha256: sha, latestJSON: feeds.latestJSON, appcast: feeds.appcast, dmg: dmg, bundle: bundle,
+      uploaded: options.upload, caskUpdated: caskUpdated)
     printSummary(output, info: info)
-    _ = try? runner.run("open", ["-R", path(finalZip)], mode: .silent)
+    if options.reveal { _ = try? runner.run("open", ["-R", path(finalZip)], mode: .silent) }
     return output
   }
 
@@ -173,13 +195,58 @@ public struct ReleasePipeline: Sendable {
   func notarize(appURL: URL, releaseDir: URL, name: String) throws {
     Console.step("Submitting to Apple and waiting for notarization")
     let submission = releaseDir.appending(path: "\(name)-notarization.zip")
-    let resultFile = releaseDir.appending(path: "notarization-result.json")
     try? FileManager.default.removeItem(at: submission)
     try runner.checked("ditto", ["-c", "-k", "--keepParent", path(appURL), path(submission)])
+    try submitForNotarization(submission, releaseDir: releaseDir, label: "notarization")
+
+    Console.step("Stapling and validating the notarization ticket")
+    try runner.checked("xcrun", ["stapler", "staple", path(appURL)], mode: .stream)
+    try runner.checked("xcrun", ["stapler", "validate", path(appURL)], mode: .stream)
+    try runner.checked("spctl", ["--assess", "--type", "execute", "--verbose=2", path(appURL)], mode: .stream)
+    try runner.checked("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path(appURL)], mode: .stream)
+  }
+
+  /// A DMG for website downloads: the stapled app plus an `/Applications` link, signed, notarized
+  /// and stapled itself, so Gatekeeper accepts it offline. Sparkle and the cask keep using the ZIP.
+  func buildDMG(appURL: URL, releaseDir: URL, version: String) throws -> URL {
+    Console.step("Creating the DMG")
+    let fm = FileManager.default
+    let staging = releaseDir.appending(path: "dmg")
+    let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
+    try? fm.removeItem(at: staging)
+    try? fm.removeItem(at: dmg)
+    try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+    try runner.checked("ditto", [path(appURL), path(staging.appending(path: appURL.lastPathComponent))])
+    try fm.createSymbolicLink(
+      at: staging.appending(path: "Applications"), withDestinationURL: URL(filePath: "/Applications"))
+    try runner.checked(
+      "hdiutil",
+      [
+        "create", "-volname", config.appName, "-srcfolder", path(staging), "-fs", "HFS+",
+        "-format", "UDZO", "-ov", path(dmg),
+      ])
+    // The staged copy is an app bundle too; remove it before Launch Services sees it.
+    try? fm.removeItem(at: staging)
+
+    try runner.checked("codesign", ["--sign", config.signingIdentity, "--timestamp", path(dmg)])
+    try submitForNotarization(dmg, releaseDir: releaseDir, label: "dmg-notarization")
+    try runner.checked("xcrun", ["stapler", "staple", path(dmg)], mode: .stream)
+    try runner.checked("xcrun", ["stapler", "validate", path(dmg)], mode: .stream)
+    try runner.checked(
+      "spctl",
+      ["--assess", "--type", "open", "--context", "context:primary-signature", "--verbose=2", path(dmg)],
+      mode: .stream)
+    return dmg
+  }
+
+  /// Submits a ZIP or DMG, waits, and throws unless Apple accepted it. The JSON result is kept in
+  /// `<label>-result.json`, the log of a rejected submission in `<label>-log.json`.
+  func submitForNotarization(_ file: URL, releaseDir: URL, label: String) throws {
+    let resultFile = releaseDir.appending(path: "\(label)-result.json")
     let submit = try runner.run(
       "xcrun",
       [
-        "notarytool", "submit", path(submission), "--keychain-profile", config.notaryProfile,
+        "notarytool", "submit", path(file), "--keychain-profile", config.notaryProfile,
         "--wait", "--output-format", "json",
       ])
     try Data(submit.output.utf8).write(to: resultFile)
@@ -187,19 +254,13 @@ public struct ReleasePipeline: Sendable {
     let result = NotaryResult.parse(submit.output)
     guard submit.succeeded, result?.accepted == true else {
       if let id = result?.id {
-        let log = releaseDir.appending(path: "notarization-log.json")
+        let log = releaseDir.appending(path: "\(label)-log.json")
         _ = try? runner.run(
           "xcrun", ["notarytool", "log", id, "--keychain-profile", config.notaryProfile, path(log)],
           mode: .stream)
       }
       throw PipelineError.notarizationRejected(path(resultFile))
     }
-
-    Console.step("Stapling and validating the notarization ticket")
-    try runner.checked("xcrun", ["stapler", "staple", path(appURL)], mode: .stream)
-    try runner.checked("xcrun", ["stapler", "validate", path(appURL)], mode: .stream)
-    try runner.checked("spctl", ["--assess", "--type", "execute", "--verbose=2", path(appURL)], mode: .stream)
-    try runner.checked("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path(appURL)], mode: .stream)
   }
 
   func writeFeeds(
@@ -257,7 +318,16 @@ public struct ReleasePipeline: Sendable {
     Console.info("Upload ZIP: \(path(output.uploadZip))")
     if let latest = output.latestJSON { Console.info("latest.json: \(path(latest))") }
     Console.info("appcast.xml: \(path(output.appcast))")
+    if let dmg = output.dmg { Console.info("DMG: \(path(dmg))") }
     Console.info("SHA-256: \(output.sha256)")
+    if output.uploaded {
+      Console.info("Uploaded to \(config.uploadTarget)")
+    } else {
+      Console.info("Nothing uploaded and the cask left alone (--no-upload).")
+    }
+    if output.caskUpdated {
+      Console.info("Cask updated and committed. Push the tap: git -C \(path(config.tapDir)) push")
+    }
   }
 
   private func path(_ url: URL) -> String { url.path(percentEncoded: false) }

@@ -117,8 +117,17 @@ public struct Appcast: Equatable, Sendable {
   /// The `sparkle:version` of the first item in a served appcast, for the read-back check after
   /// the upload and for the guard against republishing a version.
   public static func servedBundleVersion(in xml: String) -> String? {
+    firstValue(of: "version", in: xml)
+  }
+
+  /// The `sparkle:shortVersionString` of the first item, for the guard against republishing.
+  public static func servedShortVersion(in xml: String) -> String? {
+    firstValue(of: "shortVersionString", in: xml)
+  }
+
+  private static func firstValue(of localName: String, in xml: String) -> String? {
     guard let doc = try? XMLDocument(xmlString: xml),
-      let node = try? doc.nodes(forXPath: "//*[local-name()='version']").first
+      let node = try? doc.nodes(forXPath: "//*[local-name()='\(localName)']").first
     else { return nil }
     return node.stringValue
   }

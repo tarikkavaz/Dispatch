@@ -105,11 +105,14 @@ extension DispatchCommand {
     var resume = false
     @Flag(help: "Skip the DMG for this release.")
     var noDmg = false
+    @Flag(help: "Do not reveal the final ZIP in Finder at the end.")
+    var noReveal = false
 
     func run() throws {
       let config = try repo.resolvedConfig()
       let options = ReleaseOptions(
-        allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg)
+        allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg,
+        reveal: !noReveal)
       _ = try ReleasePipeline(config: config).run(options)
     }
   }

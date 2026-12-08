@@ -178,7 +178,9 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case notarizationRejected(String)
   case releaseDirectoryExists(String)
   case nothingToResume(String)
-  case uploadNotImplemented
+  case alreadyServed(version: String, served: String)
+  case uploadFailed(String)
+  case servedMismatch(url: String, served: String?, expected: String)
 
   public var description: String {
     switch self {
@@ -212,8 +214,12 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
       return "Notarization was not accepted. Result: \(resultPath)"
     case .releaseDirectoryExists(let path): return "Release directory already exists: \(path)"
     case .nothingToResume(let base): return "No release found to resume for \(base)."
-    case .uploadNotImplemented:
-      return "Uploading is not implemented yet. Pass --no-upload; the release scripts still publish."
+    case .alreadyServed(let version, let served):
+      return "The appcast already serves \(served), so \(version) cannot be published. Raise the version: a published version never gets new bytes."
+    case .uploadFailed(let what):
+      return "\(what) upload failed. Cask not updated. Fix access, then rerun with --resume."
+    case .servedMismatch(let url, let served, let expected):
+      return "\(url) serves version '\(served ?? "nothing")', expected \(expected). Cask not updated."
     }
   }
 }

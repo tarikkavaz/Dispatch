@@ -2,7 +2,7 @@
 
 One release CLI for our Mac apps: archive, sign, notarize, staple, ZIP and DMG, Sparkle appcast, upload to casks.example.com and the Homebrew cask bump. It replaces the `scripts/release.sh` copy in every app repo.
 
-Status: `check`, `setup-notary` and `release --no-upload` work (build, verify, notarize, staple, ZIP, `latest.json`, appcast). Uploading, the cask bump and the DMG are not implemented yet, so apps still publish with their own `scripts/release.sh`.
+Status: `check`, `setup-notary` and `release` work: build, verify, notarize, staple, ZIP, `latest.json`, appcast, signed and notarized DMG, upload with read-back, cask bump. No app has published through Dispatch yet, so apps still use their own `scripts/release.sh`.
 
 ## Install
 
@@ -72,6 +72,11 @@ These environment variables override the matching values, as they did in the rel
 `--config <file>` reads another config file instead of the repository's `dispatch.json`, for trying Dispatch on an app before committing a config to it.
 
 ## Notes
+
+- Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back), `<App>-latest.zip` (a failure only warns), then the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
+- A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped after the appcast upload, bump and commit the cask by hand from the release folder's ZIP hash.
+- `--no-reveal` skips revealing the final ZIP in Finder.
+- The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet.
 
 - `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, which is the marketing version in Posta and the build number in the other apps.
 - An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
