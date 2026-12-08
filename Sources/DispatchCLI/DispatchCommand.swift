@@ -1,0 +1,94 @@
+import ArgumentParser
+import DispatchCore
+import Foundation
+
+@main
+struct DispatchCommand: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    commandName: "dispatch",
+    abstract: "Archive, sign, notarize, staple, package and publish a Mac app.",
+    discussion: "Run it from the root of an app repository that holds a dispatch.json.",
+    version: "0.1.0",
+    subcommands: [Check.self, SetupNotary.self, Release.self, Init.self]
+  )
+}
+
+/// Options every subcommand that works on an app repository shares.
+struct RepoOptions: ParsableArguments {
+  @Option(name: .customLong("repo"), help: "The app repository. Default: the current directory.")
+  var repoPath: String?
+
+  func resolvedConfig() throws -> ResolvedConfig {
+    let root = URL(filePath: repoPath ?? FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+      .standardizedFileURL
+    let config = try AppConfig.load(repoRoot: root)
+    return try ResolvedConfig(
+      config: config, repoRoot: root, environment: ProcessInfo.processInfo.environment)
+  }
+}
+
+struct NotImplemented: Error, CustomStringConvertible {
+  let command: String
+  var description: String { "`dispatch \(command)` is not implemented yet." }
+}
+
+extension DispatchCommand {
+  struct Check: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Check the release prerequisites without building.")
+
+    @OptionGroup var repo: RepoOptions
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      // Milestone 1 prints the resolved config. Milestone 3 adds the Keychain, notary, Sparkle,
+      // tap and changelog checks.
+      print("App: \(config.appName) (\(config.buildKind.rawValue))")
+      print("Signing identity: \(config.signingIdentity)")
+      print("Notary profile: \(config.notaryProfile)")
+      print("Upload target: \(config.uploadTarget)")
+      print("Appcast: \(config.appcastURL)")
+      if let feed = config.feedURL { print("latest.json: \(feed)") }
+      print("Cask: \(config.caskPath.path(percentEncoded: false))")
+      print("DMG: \(config.makeDMG ? "yes" : "no")")
+    }
+  }
+
+  struct SetupNotary: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      commandName: "setup-notary",
+      abstract: "Store the app's notary profile in the Keychain.")
+
+    @OptionGroup var repo: RepoOptions
+    @Argument(help: "Your Apple ID. The app-specific password is asked for securely.")
+    var appleID: String
+
+    func run() throws { throw NotImplemented(command: "setup-notary") }
+  }
+
+  struct Release: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Build, notarize and publish the version in the project's build settings.")
+
+    @OptionGroup var repo: RepoOptions
+    @Flag(help: "Release even when the Git worktree has changes.")
+    var allowDirty = false
+    @Flag(help: "Build and package, but upload nothing and leave the cask alone.")
+    var noUpload = false
+    @Flag(help: "Continue the newest export of this version at notarization.")
+    var resume = false
+    @Flag(help: "Skip the DMG for this release.")
+    var noDmg = false
+
+    func run() throws { throw NotImplemented(command: "release") }
+  }
+
+  struct Init: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Write a starting dispatch.json by detecting the build style.")
+
+    @OptionGroup var repo: RepoOptions
+
+    func run() throws { throw NotImplemented(command: "init") }
+  }
+}
