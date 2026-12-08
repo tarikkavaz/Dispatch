@@ -64,6 +64,7 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var latestDMGName: String
 
   public var makeDMG: Bool
+  public var testCommand: String?
   public var tapDir: URL
   public var caskToken: String
   public var caskPath: URL
@@ -127,6 +128,7 @@ public struct ResolvedConfig: Equatable, Sendable {
     latestDMGName = "\(app)-latest.dmg"
 
     makeDMG = config.dmg ?? true
+    testCommand = config.test.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
     let tap = env("TAP_DIR") ?? defaults.tapDir
     tapDir = URL(filePath: tap, relativeTo: repoRoot).standardizedFileURL
     caskToken = config.cask ?? app.lowercased()

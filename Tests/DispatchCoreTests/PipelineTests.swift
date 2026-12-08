@@ -68,6 +68,22 @@ struct PipelinePartsTests {
     #expect(name.wholeMatch(of: /A-1-2-\d{8}-\d{6}/) != nil)
   }
 
+  @Test func scriptBuildGetsTheSigningIdentity() throws {
+    let command = ReleasePipeline.scriptBuildCommand("sh make.sh", identity: "Developer ID Application: O'Brien (T)")
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/sh")
+    // Replace the build with printing the identity the script would see.
+    process.arguments = ["-c", command.replacingOccurrences(of: "sh make.sh", with: "printf %s \"$SIGN_IDENTITY\"")]
+    process.environment = [:]
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    try process.run()
+    process.waitUntilExit()
+    #expect(String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+      == "Developer ID Application: O'Brien (T)")
+    #expect(command.hasSuffix("; sh make.sh"))
+  }
+
   @Test func hashesFiles() throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "dispatch-sha-\(UUID().uuidString)")
     try Data("abc".utf8).write(to: url)

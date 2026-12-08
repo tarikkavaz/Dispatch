@@ -95,6 +95,10 @@ public struct ReleasePipeline: Sendable {
       guard !fm.fileExists(atPath: path(releaseDir)) else {
         throw PipelineError.releaseDirectoryExists(path(releaseDir))
       }
+      if let test = config.testCommand {
+        Console.step("Running the tests: \(test)")
+        try runner.checked("/bin/sh", ["-c", test], in: config.repoRoot, mode: .stream)
+      }
       try fm.createDirectory(at: releaseDir, withIntermediateDirectories: true)
       try build(info: info, archive: archive, export: export, appURL: appURL)
     }
@@ -161,7 +165,9 @@ public struct ReleasePipeline: Sendable {
         ], in: config.repoRoot, mode: .stream)
     case .script:
       Console.step("Building \(config.appName) \(info.version) (\(info.buildNumber))")
-      try runner.checked("/bin/sh", ["-c", config.buildCommand!], in: config.repoRoot, mode: .stream)
+      try runner.checked(
+        "/bin/sh", ["-c", Self.scriptBuildCommand(config.buildCommand!, identity: config.signingIdentity)],
+        in: config.repoRoot, mode: .stream)
       let built = config.builtAppPath!
       guard FileManager.default.fileExists(atPath: path(built)) else {
         throw PipelineError.notFound(path(built))
@@ -170,6 +176,13 @@ public struct ReleasePipeline: Sendable {
       try FileManager.default.createDirectory(at: export, withIntermediateDirectories: true)
       try runner.checked("ditto", [path(built), path(appURL)])
     }
+  }
+
+  /// The build script signs with `SIGN_IDENTITY` (VirtualRemote's `make-app.sh` signs ad hoc
+  /// without it), so it is exported with the Developer ID identity unless the caller set one.
+  static func scriptBuildCommand(_ command: String, identity: String) -> String {
+    let quoted = "'" + identity.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    return "if [ -z \"${SIGN_IDENTITY:-}\" ]; then SIGN_IDENTITY=\(quoted); fi; export SIGN_IDENTITY; \(command)"
   }
 
   func verify(appURL: URL, info: VersionInfo) throws -> BundleInfo {

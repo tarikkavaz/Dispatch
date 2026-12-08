@@ -14,6 +14,8 @@
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - `dispatch init` writes `dispatch.json` from the project files and the values in an existing `scripts/release.sh`. `--print` previews it, `--force` overwrites.
 - `dispatch publish` publishes an already built release folder: finishes a stopped upload or a `--no-upload` build, skips what is already served, refuses other bytes of a served version. Safe to run twice.
+- `test` in `dispatch.json` runs a command (such as `swift test`) before the build; `dispatch init` takes it from the release script.
+- A `script` build gets `SIGN_IDENTITY` exported as the Developer ID identity.
 - A tap under `/private` (for example `/private/tmp`) is no longer rejected as "inside another Git repository".
 - Quieter uploads: no SSH terminal warning, no curl error for an appcast that does not exist yet.
 - `xcodegen generate` runs in the folder that holds `project.yml`, so a project in a subfolder works.

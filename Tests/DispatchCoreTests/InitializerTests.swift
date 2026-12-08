@@ -13,7 +13,11 @@ struct InitializerTests {
       readonly NOTARY_PROFILE="${NOTARY_PROFILE:-Native-notary}"
       readonly CASK_PATH="${TAP_ROOT:-$TAP_DIR}/Casks/nativekeys.rb"
       readonly UPLOAD_TARGET="${UPLOAD_TARGET:-example.com:casks/nativekeys/}"
+      if [[ "$resume" != true ]]; then
+        swift test
+      fi
       """)
+    #expect(hints.testCommand == "swift test")
     #expect(hints.appName == "NativeKeys")
     #expect(hints.scheme == "Native")
     #expect(hints.projectName == "Native.xcodeproj")

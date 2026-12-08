@@ -58,6 +58,7 @@ Only `app` and `build.kind` are required. Unknown keys are an error.
 | `changelog` | `CHANGELOG.md` | Must have a `## [<version>]` section with bullets |
 | `dmg` | `true` | Also build a signed, notarized DMG |
 | `latestJSON` | `true` | Also write and upload `latest.json` |
+| `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
 
 A `script` build (VirtualRemote):
 
@@ -72,6 +73,8 @@ A `script` build (VirtualRemote):
   }
 }
 ```
+
+A `script` build runs with `SIGN_IDENTITY` exported as the Developer ID identity (unless it is already set), because VirtualRemote's `make-app.sh` signs ad hoc without it.
 
 These environment variables override the matching values, as they did in the release scripts: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`.
 

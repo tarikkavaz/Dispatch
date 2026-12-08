@@ -12,6 +12,7 @@ public struct ReleaseScriptHints: Equatable, Sendable {
   public var appPath: String?
   public var buildCommand: String?
   public var infoPlist: String?
+  public var testCommand: String?
 
   public init() {}
 
@@ -29,9 +30,11 @@ public struct ReleaseScriptHints: Equatable, Sendable {
       .flatMap { $0.split(separator: "/").last.map(String.init) }
     hints.appPath = first(/^APP=(\S+\.app)\s*$/)
     hints.infoPlist = first(/PlistBuddy -c '[^']*' ([^\s)"]+)/)
-    hints.buildCommand = script.split(whereSeparator: \.isNewline)
+    let lines = script.split(whereSeparator: \.isNewline)
       .map { $0.trimmingCharacters(in: .whitespaces) }
+    hints.buildCommand = lines
       .first { !$0.hasPrefix("#") && $0.contains("make-app.sh") && !$0.contains("echo") }
+    hints.testCommand = lines.first { $0 == "swift test" || $0.hasPrefix("swift test ") }
     return hints
   }
 }
@@ -112,6 +115,7 @@ public enum Initializer {
     if let token = hints.caskToken, token != app.lowercased() { config.cask = token }
     if let folder = hints.feedFolder, folder != app.lowercased() { config.feedFolder = folder }
     if let profile = hints.notaryProfile, profile != "\(app)-notary" { config.notaryProfile = profile }
+    config.test = hints.testCommand
     if !exists("CHANGELOG.md") {
       if exists(join(dir, "CHANGELOG.md")) {
         config.changelog = join(dir, "CHANGELOG.md")

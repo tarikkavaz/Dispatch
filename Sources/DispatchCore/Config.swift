@@ -56,12 +56,16 @@ public struct AppConfig: Codable, Equatable, Sendable {
   public var dmg: Bool?
   /// Write and upload `latest.json` for installs from before Sparkle. Default: true.
   public var latestJSON: Bool?
+  /// A command run with `/bin/sh -c` from the repository root before the build, such as
+  /// `swift test`. The release stops when it fails. Default: none.
+  public var test: String?
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
-    latestJSON: Bool? = nil
+    latestJSON: Bool? = nil, test: String? = nil
   ) {
+    self.test = test
     self.app = app
     self.build = build
     self.cask = cask
@@ -75,7 +79,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
   public static let fileName = "dispatch.json"
 
   static let topLevelKeys: Set<String> = [
-    "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON",
+    "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",
