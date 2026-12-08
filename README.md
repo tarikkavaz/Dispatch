@@ -18,6 +18,7 @@ ln -sf "$PWD/.build/release/dispatch" ~/.local/bin/dispatch
 Run from the root of an app repository that holds a `dispatch.json`:
 
 ```sh
+dispatch init                        # write dispatch.json (--print to preview)
 dispatch check                       # prerequisites, builds nothing
 dispatch setup-notary <apple-id>     # once per app and Mac
 dispatch release                     # the full pipeline
@@ -28,6 +29,8 @@ dispatch release --resume            # continue at notarization
 ## dispatch.json
 
 Only `app` and `build.kind` are required. Unknown keys are an error.
+
+`dispatch init` writes it for you. It detects the build style from the project files and carries over the scheme, project, notary profile, cask and feed folder from an existing `scripts/release.sh` (at the root or one folder down, as in Correctify). It writes only values that differ from the defaults, and notes what is missing (export options, changelog, a `build/` ignore rule).
 
 ```json
 {

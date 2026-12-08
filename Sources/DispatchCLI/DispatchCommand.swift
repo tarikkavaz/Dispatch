@@ -40,11 +40,6 @@ struct RepoOptions: ParsableArguments {
   }
 }
 
-struct NotImplemented: Error, CustomStringConvertible {
-  let command: String
-  var description: String { "`dispatch \(command)` is not implemented yet." }
-}
-
 extension DispatchCommand {
   struct Check: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -121,8 +116,41 @@ extension DispatchCommand {
     static let configuration = CommandConfiguration(
       abstract: "Write a starting dispatch.json by detecting the build style.")
 
-    @OptionGroup var repo: RepoOptions
+    @Option(name: .customLong("repo"), help: "The app repository. Default: the current directory.")
+    var repoPath: String?
+    @Flag(help: "Print the config instead of writing dispatch.json.")
+    var print = false
+    @Flag(help: "Overwrite an existing dispatch.json.")
+    var force = false
 
-    func run() throws { throw NotImplemented(command: "init") }
+    func run() throws {
+      let cwd = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
+      let root = URL(filePath: repoPath ?? ".", directoryHint: .isDirectory, relativeTo: cwd)
+        .standardizedFileURL
+      let result = try Initializer.detect(repoRoot: root)
+      // Resolving catches a config Dispatch could not use before it is written.
+      _ = try ResolvedConfig(config: result.config, repoRoot: root)
+      let data = try Initializer.encode(result.config)
+
+      let runner = SystemCommandRunner()
+      var notes = result.notes
+      let ignored = try runner.run(
+        "git", ["-C", root.path(percentEncoded: false), "check-ignore", "-q", "build/releases/x"],
+        mode: .silent)
+      if !ignored.succeeded {
+        notes.append("build/ is not in .gitignore. Add it, or the release folders make the worktree dirty.")
+      }
+
+      if self.print {
+        FileHandle.standardOutput.write(data)
+      } else {
+        let target = root.appending(path: AppConfig.fileName)
+        let path = target.path(percentEncoded: false)
+        if FileManager.default.fileExists(atPath: path) && !force { throw InitError.exists(path) }
+        try data.write(to: target, options: .atomic)
+        Console.info("Wrote \(path)")
+      }
+      for note in notes { Console.info("note: \(note)") }
+    }
   }
 }

@@ -77,7 +77,9 @@ public struct Preflight: Sendable {
       let projectExists = FileManager.default.fileExists(atPath: project.path(percentEncoded: false))
       if config.buildKind == .xcodegen && (generateProject || !projectExists) {
         Console.step("Generating \(project.lastPathComponent) from project.yml")
-        try runner.checked("xcodegen", ["generate"], in: config.repoRoot, mode: .stream)
+        // In the project's folder, where project.yml lives (a subfolder in Correctify).
+        try runner.checked(
+          "xcodegen", ["generate"], in: project.deletingLastPathComponent(), mode: .stream)
       }
       guard FileManager.default.fileExists(atPath: project.path(percentEncoded: false)) else {
         throw PipelineError.notFound(project.path(percentEncoded: false))
