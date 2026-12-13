@@ -36,6 +36,8 @@
     "latestJSON": { "type": "boolean", "description": "Also write and upload latest.json. Default: true." },
     "test": { "type": "string", "description": "Command run with /bin/sh -c before the build, such as swift test." },
     "sandbox": { "type": "boolean", "description": "The app must turn on the App Sandbox. Default: true." },
+    "dmgBackground": { "type": "string", "description": "DMG window background image, copied to .background/ in the DMG. Default: none." },
+    "dmgLayout": { "type": "string", "description": "The DMG window's Finder layout (.DS_Store), captured with dispatch dmg-layout. Default: none." },
     "github": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "owner/repo: publish to that repository's GitHub Releases instead of the rsync server. Default: none." },
     "sparkle": { "type": "boolean", "description": "Sign the ZIP for Sparkle and publish appcast.xml. false: latest.json, with the ZIP's url and sha256, is the release record. Default: true." }
   }

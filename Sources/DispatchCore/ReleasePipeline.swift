@@ -285,6 +285,73 @@ public struct ReleasePipeline: Sendable {
 
   /// A DMG for website downloads: the stapled app plus an `/Applications` link, signed, notarized
   /// and stapled itself, so Gatekeeper accepts it offline. Sparkle and the cask keep using the ZIP.
+  /// The DMG's contents: the app, an `/Applications` link, and the configured background (in
+  /// `.background/`). `dispatch dmg-layout` stages the same way, so a captured layout matches
+  /// what releases ship. The layout (`.DS_Store`) is added by `createImage`, because
+  /// `diskutil image create from <folder>` leaves `.DS_Store` files out.
+  public static func stageDMG(
+    app: URL, into staging: URL, config: ResolvedConfig, runner: any CommandRunning
+  ) throws {
+    let fm = FileManager.default
+    func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+    try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+    try runner.checked("ditto", [path(app), path(staging.appending(path: "\(config.appName).app"))])
+    try fm.createSymbolicLink(
+      at: staging.appending(path: "Applications"), withDestinationURL: URL(filePath: "/Applications"))
+    if let background = config.dmgBackgroundPath {
+      guard fm.fileExists(atPath: path(background)) else { throw PipelineError.notFound(path(background)) }
+      let folder = staging.appending(path: ".background")
+      try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+      try fm.copyItem(
+        at: background,
+        to: folder.appending(path: "background.\(background.pathExtension.isEmpty ? "png" : background.pathExtension)"))
+    }
+  }
+
+  /// A compressed DMG of `staging`. With a layout, the image is made writable first, the
+  /// `.DS_Store` copied onto the mounted volume, and the image then converted to UDZO; an
+  /// image-to-image conversion keeps every file.
+  static func createImage(
+    staging: URL, dmg: URL, config: ResolvedConfig, runner: any CommandRunning
+  ) throws {
+    func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+    guard let layout = config.dmgLayoutPath else {
+      try runner.checked(
+        "diskutil",
+        [
+          "image", "create", "from", "--format", "UDZO", "--volumeName", config.appName,
+          path(staging), path(dmg),
+        ])
+      return
+    }
+    let fm = FileManager.default
+    guard fm.fileExists(atPath: path(layout)) else { throw PipelineError.notFound(path(layout)) }
+    let work = dmg.deletingLastPathComponent().appending(path: "dmg-work")
+    try? fm.removeItem(at: work)
+    try fm.createDirectory(at: work.appending(path: "mount"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: work) }
+    let writable = work.appending(path: "writable.dmg")
+    let mount = work.appending(path: "mount")
+    try runner.checked(
+      "diskutil",
+      [
+        "image", "create", "from", "--format", "UDRW", "--volumeName", config.appName,
+        path(staging), path(writable),
+      ])
+    try runner.checked(
+      "diskutil", ["image", "attach", "--nobrowse", "--mountPoint", path(mount), path(writable)])
+    do {
+      try runner.checked("ditto", [path(layout), path(mount.appending(path: ".DS_Store"))])
+    } catch {
+      _ = try? runner.run("diskutil", ["eject", path(mount)], mode: .silent)
+      throw error
+    }
+    // Eject, not unmount: the conversion fails while the disk is still attached.
+    try runner.checked("diskutil", ["eject", path(mount)])
+    try runner.checked(
+      "diskutil", ["image", "create", "from", "--format", "UDZO", path(writable), path(dmg)])
+  }
+
   func buildDMG(appURL: URL, releaseDir: URL, version: String) throws -> URL {
     Console.step("Creating the DMG")
     let fm = FileManager.default
@@ -292,18 +359,10 @@ public struct ReleasePipeline: Sendable {
     let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
     try? fm.removeItem(at: staging)
     try? fm.removeItem(at: dmg)
-    try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-    try runner.checked("ditto", [path(appURL), path(staging.appending(path: appURL.lastPathComponent))])
-    try fm.createSymbolicLink(
-      at: staging.appending(path: "Applications"), withDestinationURL: URL(filePath: "/Applications"))
+    try Self.stageDMG(app: appURL, into: staging, config: config, runner: runner)
     // `hdiutil create` is deprecated from macOS 27. The image is APFS, which every supported
     // macOS mounts.
-    try runner.checked(
-      "diskutil",
-      [
-        "image", "create", "from", "--format", "UDZO", "--volumeName", config.appName,
-        path(staging), path(dmg),
-      ])
+    try Self.createImage(staging: staging, dmg: dmg, config: config, runner: runner)
     // The staged copy is an app bundle too; remove it before Launch Services sees it.
     try? fm.removeItem(at: staging)
 

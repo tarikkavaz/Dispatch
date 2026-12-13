@@ -51,6 +51,12 @@ public struct Preflight: Sendable {
     for tool in requiredTools(upload: upload) where !runner.isAvailable(tool) {
       throw PipelineError.toolMissing(tool)
     }
+    if config.makeDMG {
+      for file in [config.dmgBackgroundPath, config.dmgLayoutPath].compactMap({ $0 })
+      where !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+        throw PipelineError.notFound(file.path(percentEncoded: false))
+      }
+    }
     if upload, let repo = config.githubRepo {
       let view = try runner.run("gh", ["repo", "view", repo, "--json", "name"], mode: .silent)
       guard view.succeeded else { throw PipelineError.githubUnavailable(repo) }

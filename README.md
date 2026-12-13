@@ -92,6 +92,7 @@ dispatch release --no-upload         # build and package only
 dispatch release --resume            # continue at notarization
 dispatch release --push-tap --tag    # also push the tap and tag v<version>
 dispatch release --channel beta      # a Sparkle beta only opted-in installs see
+dispatch dmg-layout                  # once: arrange the DMG window in Finder and save it
 dispatch publish                     # publish an already built release folder
 ```
 
@@ -129,6 +130,8 @@ Only `app` and `build.kind` are required. Unknown keys are an error. Both files 
 | `notaryProfile` | `<app>-notary` | Keychain profile for `notarytool` |
 | `changelog` | `CHANGELOG.md` | Must have a `## [<version>]` section with bullets |
 | `dmg` | `true` | Also build a signed, notarized DMG |
+| `dmgBackground` | none | DMG window background image, copied to `.background/` in the DMG |
+| `dmgLayout` | none | The DMG window's Finder layout, a `.DS_Store` captured with `dispatch dmg-layout` |
 | `latestJSON` | `true` | Also write and upload `latest.json`; required when `sparkle` is `false` |
 | `github` | none | `owner/repo`: publish to that repository's GitHub Releases instead of the rsync server (see below) |
 | `sparkle` | `true` | Sign the ZIP for Sparkle and publish `appcast.xml`. `false`: no Sparkle tools or key needed, and `latest.json` gets the ZIP's `url` and `sha256` and is the release record |
@@ -187,7 +190,8 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 - Channels (`release --channel beta`): the appcast item gets `<sparkle:channel>beta</sparkle:channel>`, which Sparkle shows only to installs whose updater delegate allows that channel (`allowedChannels(for:)`). The appcast keeps one item per channel: a beta keeps the default-channel item, and a default-channel release keeps a beta with a higher build number and drops one it supersedes. The version guard compares within the channel. A channel release leaves `latest.json`, the `-latest` copies and the cask on the default-channel release. Not available with `"sparkle": false` or GitHub Releases, whose `latest/download` address only follows default-channel releases.
 - A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
-- The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.
+- The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.
+- A styled DMG window: put a background image in the repository (`"dmgBackground": "dmg/background.png"`), run `dispatch dmg-layout`, and arrange the window it opens in Finder: icon view, the background picture (from the hidden `.background` folder, Command-Shift-. shows it), icon positions, window size. Closing the window and pressing Enter saves its `.DS_Store` to `dmg/DS_Store`; set `"dmgLayout": "dmg/DS_Store"` and commit both files. Every release then ships that layout. `diskutil image create from <folder>` leaves `.DS_Store` files out, so with a layout Dispatch makes a writable image, copies the layout onto the mounted volume and converts the image to UDZO. The layout refers to the volume name and the app's file name, so rerun `dmg-layout` after renaming the app or changing the background.
 - Every app must be sandboxed unless `dispatch.json` sets `"sandbox": false`. `check` and the start of `release` read it from the build settings: `ENABLE_APP_SANDBOX = YES`, or `com.apple.security.app-sandbox` in the `CODE_SIGN_ENTITLEMENTS` file. A `script` build has no build settings, so only the signed app is checked. After the export, `release` checks the signed app's entitlements again (`codesign -d --entitlements -`).
 
 - `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, so `CFBundleVersion` must grow with every release (usually a build number).

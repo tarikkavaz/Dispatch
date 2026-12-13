@@ -10,8 +10,8 @@ struct DispatchCommand: ParsableCommand {
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
     version: DispatchVersion.current,
     subcommands: [
-      Setup.self, Init.self, Check.self, SetupNotary.self, Cask.self, Bump.self, Release.self,
-      Publish.self,
+      Setup.self, Init.self, Check.self, SetupNotary.self, Cask.self, Bump.self, DMGLayout.self,
+      Release.self, Publish.self,
     ]
   )
 }
@@ -310,6 +310,85 @@ extension DispatchCommand {
       }
       let path = try creator.write(template, force: force).path(percentEncoded: false)
       Swift.print("Wrote \(path). Check it with `brew style`, then the next `dispatch release` fills in version and sha256 and commits it.")
+    }
+  }
+
+  struct DMGLayout: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      commandName: "dmg-layout",
+      abstract: "Arrange the DMG window in Finder once and save the layout for every release.",
+      discussion: """
+        Builds a writable DMG with the newest built app (or a placeholder), the Applications link \
+        and the dmgBackground image, and opens it in Finder. Arrange it, close the window, press \
+        Enter: the .DS_Store is saved to the dmgLayout path (default dmg/DS_Store). Add \
+        "dmgLayout" to dispatch.json and commit the file.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Option(help: "Where to save the layout, relative to the repository. Default: dispatch.json's dmgLayout, else dmg/DS_Store.")
+    var output: String?
+
+    func run() throws {
+      var config = try repo.resolvedConfig()
+      let runner = SystemCommandRunner()
+      let fm = FileManager.default
+      let target = output.map { config.repoRoot.appending(path: $0) }
+        ?? config.dmgLayoutPath ?? config.repoRoot.appending(path: "dmg/DS_Store")
+      // Stage without the old layout, so the window starts plain.
+      config.dmgLayoutPath = nil
+
+      let work = fm.temporaryDirectory.appending(path: "dispatch-dmg-layout-\(UUID().uuidString)")
+      defer { try? fm.removeItem(at: work) }
+      let staging = work.appending(path: "staging")
+      let built = (try? fm.contentsOfDirectory(
+        at: config.releasesRoot, includingPropertiesForKeys: nil))?
+        .map { $0.appending(path: "export/\(config.appName).app") }
+        .filter { fm.fileExists(atPath: $0.path(percentEncoded: false)) }
+        .sorted { $0.path() > $1.path() }.first
+      let app: URL
+      if let built {
+        app = built
+      } else {
+        app = work.appending(path: "placeholder/\(config.appName).app")
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        Swift.print("No built app yet: a placeholder with the app's name stands in for it.")
+      }
+      try ReleasePipeline.stageDMG(app: app, into: staging, config: config, runner: runner)
+
+      let image = work.appending(path: "layout.dmg")
+      try runner.checked(
+        "diskutil",
+        [
+          "image", "create", "from", "--format", "UDRW", "--volumeName", config.appName,
+          staging.path(percentEncoded: false), image.path(percentEncoded: false),
+        ])
+      let mount = work.appending(path: "mount")
+      try fm.createDirectory(at: mount, withIntermediateDirectories: true)
+      try runner.checked(
+        "diskutil",
+        ["image", "attach", "--mountPoint", mount.path(percentEncoded: false), image.path(percentEncoded: false)])
+      defer { _ = try? runner.run("diskutil", ["unmount", "force", mount.path(percentEncoded: false)], mode: .silent) }
+      _ = try runner.run("open", [mount.path(percentEncoded: false)], mode: .silent)
+
+      Swift.print("""
+        The DMG window is open in Finder. Set it up as users should see it:
+          1. View > as Icons, then View > Show View Options (Command-J): icon size, and
+             Background: Picture. Press Command-Shift-. to see .background, drag its image in.
+          2. Drag the app and Applications into place, size the window, hide the toolbar.
+          3. Close the window so Finder saves the layout.
+        Then press Enter here (Control-C cancels).
+        """)
+      _ = readLine()
+      let store = mount.appending(path: ".DS_Store")
+      guard fm.fileExists(atPath: store.path(percentEncoded: false)) else {
+        throw ValidationError("Finder wrote no layout. Change a view option, close the window and run it again.")
+      }
+      try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try? fm.removeItem(at: target)
+      try fm.copyItem(at: store, to: target)
+      let relative = target.path(percentEncoded: false)
+        .replacingOccurrences(of: config.repoRoot.path(percentEncoded: false), with: "")
+      Swift.print("Saved \(relative). Set \"dmgLayout\": \"\(relative)\" in dispatch.json if it is not there, and commit it with the background.")
     }
   }
 
