@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
 - `"sparkle": false` in `dispatch.json` releases an app without Sparkle: no Sparkle tools or key, no appcast. `latest.json` gets the ZIP's `url` and `sha256` and becomes the release record that the version guard and `dispatch publish` read. Sparkle apps' files are unchanged.
 - `dispatch bump [major|minor|patch|build]` raises the marketing version and build number in `project.yml`, `project.pbxproj` or the Info.plist, adds the changelog heading, regenerates XcodeGen projects and lists other files that still contain the old version. `--version` and `--build` set exact values.
 - `release --push-tap` pushes the tap after the cask commit; `--tag` tags `v<version>` and pushes the tag.
