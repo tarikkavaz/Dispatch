@@ -90,6 +90,34 @@ public enum Sandbox {
   }
 }
 
+/// `CFBundleExecutable` in the app's source Info.plist. macOS runs an app without it (it falls
+/// back to the bundle name), but the release reads it after the export and stops there.
+public enum BundleExecutable {
+  /// Whether the property list at `url` lacks a non-empty `CFBundleExecutable`. An unreadable file
+  /// is not reported here; the build reports it.
+  public static func isMissing(in url: URL) -> Bool {
+    guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)),
+      let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+        as? [String: Any]
+    else { return false }
+    return (plist["CFBundleExecutable"] as? String)?.isEmpty ?? true
+  }
+
+  /// The hand-written Info.plist named by `INFOPLIST_FILE` (relative to `SRCROOT`, else to
+  /// `projectDirectory`) when it lacks the key. Nil when Xcode generates the Info.plist
+  /// (`GENERATE_INFOPLIST_FILE = YES`, which adds the key) or there is none.
+  public static func missingFile(buildSettings output: String, projectDirectory: URL) -> URL? {
+    if BuildSettings.value("GENERATE_INFOPLIST_FILE", in: output) == "YES" { return nil }
+    guard let file = BuildSettings.value("INFOPLIST_FILE", in: output), !file.isEmpty else {
+      return nil
+    }
+    let root =
+      BuildSettings.value("SRCROOT", in: output).map { URL(filePath: $0) } ?? projectDirectory
+    let url = file.hasPrefix("/") ? URL(filePath: file) : root.appending(path: file)
+    return isMissing(in: url) ? url : nil
+  }
+}
+
 /// The keys Dispatch needs from a built app's `Contents/Info.plist`.
 public struct BundleInfo: Equatable, Sendable {
   public var shortVersion: String
@@ -228,6 +256,7 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case wrongSigningIdentity(String)
   case noHardenedRuntime
   case notSandboxed(String)
+  case noBundleExecutable(String)
   case notUniversal([String])
   case versionMismatch(expected: String, inApp: String)
   case notarizationRejected(String)
@@ -263,6 +292,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .wrongSigningIdentity(let identity):
       return "The exported app is not signed with the expected identity: \(identity)"
     case .noHardenedRuntime: return "The exported app is not signed with the hardened runtime."
+    case .noBundleExecutable(let path):
+      return "\(path) has no CFBundleExecutable. Add it with the value $(EXECUTABLE_NAME) (the executable's name for a script build); the release reads it after the export."
     case .notSandboxed(let what):
       return "\(what) does not turn on the App Sandbox (\(Sandbox.entitlement)). Add it to the app's entitlements, or set \"sandbox\": false in \(AppConfig.fileName) for an app that is unsandboxed by decision."
     case .notUniversal(let missing):
