@@ -83,8 +83,12 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   public static let fileName = "dispatch.json"
 
+  /// The JSON schema `dispatch init` references, for editor completion and validation.
+  public static let schemaURL =
+    "https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/schema/dispatch.schema.json"
+
   static let topLevelKeys: Set<String> = [
-    "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
+    "$schema", "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
     "sandbox",
   ]
   static let buildKeys: Set<String> = [
@@ -108,6 +112,18 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
 /// JSON decoding that rejects unknown keys and names the key path of every error.
 enum StrictJSON {
+  /// Encodes `value` with sorted keys and `"$schema": schema` first.
+  static func encode<T: Encodable>(_ value: T, schema: String) throws -> Data {
+    let data = try JSONEncoder().encode(value)
+    guard var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw ConfigError.notAnObject
+    }
+    object["$schema"] = schema
+    return try JSONSerialization.data(
+      withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+      + Data("\n".utf8)
+  }
+
   static func decode<T: Decodable>(
     _ data: Data, allowed: Set<String>, nested: [String: Set<String>] = [:]
   ) throws -> T {

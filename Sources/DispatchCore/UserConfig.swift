@@ -30,8 +30,11 @@ public struct UserConfig: Codable, Equatable, Sendable {
     self.tapDir = tapDir
   }
 
+  public static let schemaURL =
+    "https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/schema/config.schema.json"
+
   static let keys: Set<String> = [
-    "signingIdentity", "teamID", "uploadHost", "uploadRoot", "publicBaseURL", "tapDir",
+    "$schema", "signingIdentity", "teamID", "uploadHost", "uploadRoot", "publicBaseURL", "tapDir",
   ]
 
   public static let environmentKey = "DISPATCH_CONFIG"
@@ -62,9 +65,7 @@ public struct UserConfig: Codable, Equatable, Sendable {
   }
 
   public func encoded() throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    return try encoder.encode(self) + Data("\n".utf8)
+    try StrictJSON.encode(self, schema: Self.schemaURL)
   }
 
   /// `teamID`, else the last parenthesised part of the signing identity.

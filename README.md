@@ -85,7 +85,7 @@ dispatch publish                     # publish an already built release folder
 
 ## dispatch.json
 
-Only `app` and `build.kind` are required. Unknown keys are an error.
+Only `app` and `build.kind` are required. Unknown keys are an error. Both files can name their JSON schema in a `"$schema"` key ([`schema/`](schema/)), which `dispatch init` and `dispatch setup` write, so editors complete and check the keys.
 
 `dispatch init` writes it for you. It detects the build style from the project files and carries over the scheme, project, notary profile, cask and feed folder from an existing `scripts/release.sh` (at the root or one folder down). It writes only values that differ from the defaults, and notes what is missing (export options, changelog, a `build/` ignore rule).
 

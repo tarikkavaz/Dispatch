@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/schema/dispatch.schema.json",
+  "title": "dispatch.json",
+  "description": "Per-app configuration for the Dispatch release CLI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["app", "build"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "app": { "type": "string", "minLength": 1, "description": "App name, as in MyApp.app." },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["xcodeproj", "xcodegen", "script"],
+          "description": "xcodeproj: a committed Xcode project. xcodegen: an XcodeGen project.yml. script: the app's own command builds the .app."
+        },
+        "project": { "type": "string", "description": "Xcode project path. Default: <app>.xcodeproj." },
+        "scheme": { "type": "string", "description": "Scheme to archive. Default: the app name." },
+        "exportOptions": { "type": "string", "description": "Developer ID export options. Default: scripts/ExportOptions.plist." },
+        "command": { "type": "string", "description": "script: build command, run with /bin/sh -c from the repository root." },
+        "appPath": { "type": "string", "description": "script: the built .app." },
+        "infoPlist": { "type": "string", "description": "script: the Info.plist that holds the version." }
+      },
+      "if": { "properties": { "kind": { "const": "script" } } },
+      "then": { "required": ["command", "appPath", "infoPlist"] }
+    },
+    "cask": { "type": "string", "description": "Cask token in the tap. Default: the app name in lower case." },
+    "feedFolder": { "type": "string", "description": "Folder under uploadRoot and publicBaseURL. Default: the app name in lower case." },
+    "notaryProfile": { "type": "string", "description": "Keychain profile for notarytool. Default: <app>-notary." },
+    "changelog": { "type": "string", "description": "Changelog with a ## [<version>] section per release. Default: CHANGELOG.md." },
+    "dmg": { "type": "boolean", "description": "Also build a signed, notarized DMG. Default: true." },
+    "latestJSON": { "type": "boolean", "description": "Also write and upload latest.json. Default: true." },
+    "test": { "type": "string", "description": "Command run with /bin/sh -c before the build, such as swift test." },
+    "sandbox": { "type": "boolean", "description": "The app must turn on the App Sandbox. Default: true." }
+  }
+}

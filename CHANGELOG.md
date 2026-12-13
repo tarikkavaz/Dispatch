@@ -26,4 +26,5 @@
 - Config errors name the file they come from.
 - `scripts/bootstrap.sh` installs or updates Dispatch in one command (`curl ... | sh`): downloads the source tarball, builds, installs the binary, runs `dispatch setup` when needed.
 - `dispatch-release` agent skill (release steps, failure table, new-app setup), linked into `~/.claude/skills` and `~/.codex/skills` by both install scripts.
+- JSON schemas for `dispatch.json` and the user config in `schema/`; `"$schema"` is an allowed key, and `init` and `setup` write it.
 - MIT license. The README lists the requirements and shows a Developer ID `ExportOptions.plist`; examples and test fixtures use neutral names.

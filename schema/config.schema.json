@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/schema/config.schema.json",
+  "title": "Dispatch user config",
+  "description": "~/.config/dispatch/config.json: values shared by all apps of one developer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["signingIdentity", "uploadHost", "uploadRoot", "publicBaseURL"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "signingIdentity": {
+      "type": "string",
+      "pattern": "^Developer ID Application: ",
+      "description": "Developer ID Application: Name (TEAMID), as security find-identity lists it."
+    },
+    "teamID": { "type": "string", "description": "Team for notarytool. Default: the team ID in the signing identity." },
+    "uploadHost": { "type": "string", "description": "SSH host or ~/.ssh/config alias rsync uploads to." },
+    "uploadRoot": { "type": "string", "description": "Folder on the upload host that holds one folder per app." },
+    "publicBaseURL": { "type": "string", "format": "uri", "description": "Public address of uploadRoot." },
+    "tapDir": { "type": "string", "description": "Homebrew tap checkout whose casks releases bump. ~ is expanded. Default: none." }
+  }
+}
