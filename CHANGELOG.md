@@ -24,4 +24,5 @@
 - User config at `~/.config/dispatch/config.json` (or `DISPATCH_CONFIG`) holds the signing identity, upload host and folder, public URL and tap, instead of built-in values. `dispatch setup` writes it; `config.example.json` shows the keys; `scripts/install.sh` builds, links and runs setup.
 - The Homebrew tap is optional: without `tapDir`, releases skip the tap check and the cask bump.
 - Config errors name the file they come from.
+- `scripts/bootstrap.sh` installs or updates Dispatch in one command (`curl ... | sh`): downloads the source tarball, builds, installs the binary, runs `dispatch setup` when needed.
 - MIT license. The README lists the requirements and shows a Developer ID `ExportOptions.plist`; examples and test fixtures use neutral names.
