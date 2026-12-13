@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - GitHub Releases as an upload target: `"github": "owner/repo"` in `dispatch.json`. Dispatch fills a draft release `v<version>` with the ZIP, DMG, feeds and `-latest` copies, publishes it, and reads the feeds back from `releases/latest/download`. The user config's server keys are now optional.
+- `release --channel beta` publishes a Sparkle channel release: the appcast keeps one item per channel, the version guard compares within the channel, and `latest.json`, the `-latest` copies and the cask stay on the default-channel release. `publish` reads the channel from the built appcast.
 - `dispatch setup --force` keeps `teamID`, `notaryKey` and `sparkleKeyFile`, which it does not ask for.
 
 ## [0.3.0] - 2026-12-13

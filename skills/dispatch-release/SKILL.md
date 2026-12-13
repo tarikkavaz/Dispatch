@@ -24,6 +24,8 @@ Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in 
 
 `dispatch release --no-upload` builds and packages everything without publishing, for a trial run. `dispatch publish` publishes that folder later.
 
+A beta for opted-in users: `dispatch release --channel beta`. Its build number must still be higher than the default-channel release's, and the app must let users opt in (Sparkle's `allowedChannels(for:)`). It does not touch `latest.json`, the `-latest` copies or the cask. The next default-channel release with a higher build number replaces it for everyone.
+
 ## When something fails
 
 | Symptom | Cause and fix |

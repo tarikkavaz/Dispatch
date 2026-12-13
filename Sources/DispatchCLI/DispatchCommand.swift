@@ -241,12 +241,14 @@ extension DispatchCommand {
     var pushTap = false
     @Flag(help: "Tag the released commit v<version> and push the tag.")
     var tag = false
+    @Option(help: "Sparkle channel, such as beta: only installs that opt in see the release.")
+    var channel: String?
 
     func run() throws {
       let config = try repo.resolvedConfig()
       let options = ReleaseOptions(
         allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg,
-        reveal: !noReveal, pushTap: pushTap, tag: tag)
+        reveal: !noReveal, pushTap: pushTap, tag: tag, channel: channel)
       _ = try ReleasePipeline(config: config).run(options)
     }
   }

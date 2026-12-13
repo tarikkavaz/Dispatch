@@ -62,11 +62,15 @@ public struct Appcast: Equatable, Sendable {
   public var downloadURL: String
   public var signature: SparkleSignature
   public var date: Date
+  /// The Sparkle channel, such as `beta`. Nil is the default channel every install sees.
+  public var channel: String?
 
   public init(
     appName: String, shortVersion: String, bundleVersion: String, minimumSystemVersion: String,
-    notesHTML: String, downloadURL: String, signature: SparkleSignature, date: Date
+    notesHTML: String, downloadURL: String, signature: SparkleSignature, date: Date,
+    channel: String? = nil
   ) {
+    self.channel = channel
     self.appName = appName
     self.shortVersion = shortVersion
     self.bundleVersion = bundleVersion
@@ -95,9 +99,14 @@ public struct Appcast: Equatable, Sendable {
   }
 
   /// The XML, checked to parse. Throws when the notes would break out of their CDATA section.
-  public func xml() throws -> String {
+  /// `keeping` are items of other channels from the served appcast, as XML, placed after the new
+  /// item, so a beta release keeps the stable item and the other way round.
+  public func xml(keeping otherItems: [String] = []) throws -> String {
     guard !notesHTML.contains("]]>") else { throw FeedError.notesBreakCDATA }
     let e = Self.escape
+    let channelLine =
+      channel.map { "\n          <sparkle:channel>\(e($0))</sparkle:channel>" } ?? ""
+    let kept = otherItems.map { "\n    " + $0 }.joined()
     let text = """
       <?xml version="1.0" encoding="utf-8"?>
       <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -105,13 +114,13 @@ public struct Appcast: Equatable, Sendable {
           <title>\(e(appName))</title>
           <item>
             <title>Version \(e(shortVersion))</title>
-            <pubDate>\(Self.pubDate(date))</pubDate>
+            <pubDate>\(Self.pubDate(date))</pubDate>\(channelLine)
             <sparkle:version>\(e(bundleVersion))</sparkle:version>
             <sparkle:shortVersionString>\(e(shortVersion))</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>\(e(minimumSystemVersion))</sparkle:minimumSystemVersion>
             <description><![CDATA[\(notesHTML)]]></description>
             <enclosure url="\(e(downloadURL))" type="application/octet-stream" sparkle:edSignature="\(signature.edSignature)" length="\(signature.length)"/>
-          </item>
+          </item>\(kept)
         </channel>
       </rss>
 
@@ -143,6 +152,48 @@ public struct Appcast: Equatable, Sendable {
     public var downloadURL: String?
     public var edSignature: String?
     public var length: Int?
+    public var channel: String? = nil
+  }
+
+  /// Every item of an appcast with its XML, newest first as written.
+  public static func items(in xml: String) -> [(item: Item, xml: String)] {
+    guard let doc = try? XMLDocument(xmlString: xml),
+      let nodes = try? doc.nodes(forXPath: "//*[local-name()='item']")
+    else { return [] }
+    return nodes.compactMap { node in
+      guard let element = node as? XMLElement else { return nil }
+      let text = element.xmlString
+      // The fragment needs the namespace declaration to parse on its own.
+      let wrapped = #"<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">"#
+        + text + "</rss>"
+      guard var item = firstItem(in: wrapped) else { return nil }
+      item.channel = firstValue(of: "channel", inItem: element)
+      return (item, text)
+    }
+  }
+
+  /// The newest item of `channel` (nil: the default channel).
+  public static func item(in xml: String, channel: String?) -> Item? {
+    items(in: xml).first { $0.item.channel == channel }?.item
+  }
+
+  /// The items to keep next to a new release of `channel` with `bundleVersion`: every item of
+  /// another channel, except a default-channel release drops beta items it supersedes (an equal
+  /// or lower build number), so beta users move on to the release.
+  public static func itemsToKeep(
+    in xml: String, newChannel: String?, newBundleVersion: String
+  ) -> [String] {
+    items(in: xml).filter { entry in
+      guard entry.item.channel != newChannel else { return false }
+      if newChannel == nil, let old = Int(entry.item.bundleVersion), let new = Int(newBundleVersion) {
+        return old > new
+      }
+      return true
+    }.map(\.xml)
+  }
+
+  private static func firstValue(of localName: String, inItem element: XMLElement) -> String? {
+    element.children?.first { $0.localName == localName }?.stringValue
   }
 
   public static func firstItem(in xml: String) -> Item? {

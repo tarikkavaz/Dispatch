@@ -23,18 +23,19 @@ public struct Publisher: Sendable {
   /// The release record: `appcast.xml`, or `latest.json` for an app without Sparkle.
   var recordURL: String { config.appcastURL ?? config.feedURL ?? "" }
 
-  /// The version the release record serves, or nil before the first release.
-  func servedVersion() throws -> String? {
+  /// The version the release record serves for `channel`, or nil before the first release.
+  func servedVersion(channel: String? = nil) throws -> String? {
     guard let text = try fetch(recordURL) else { return nil }
     return config.appcastURL != nil
-      ? Appcast.servedShortVersion(in: text) : LatestJSON.decode(text)?.version
+      ? Appcast.item(in: text, channel: channel)?.shortVersion : LatestJSON.decode(text)?.version
   }
 
-  /// Refuses a version the release record already serves, or an older one. A version is never
-  /// published twice with different bytes: the cask pins the hash and Sparkle pins the signature.
-  public func checkNotServed(version: String) throws {
-    guard let served = try servedVersion() else {
-      Console.warn("\(recordURL) serves no release yet. Treating this as the first release.")
+  /// Refuses a version the release record already serves in the same channel, or an older one. A
+  /// version is never published twice with different bytes: the cask pins the hash and Sparkle
+  /// pins the signature.
+  public func checkNotServed(version: String, channel: String? = nil) throws {
+    guard let served = try servedVersion(channel: channel) else {
+      Console.warn("\(recordURL) serves no \(channel.map { "\($0) " } ?? "")release yet. Treating this as the first one.")
       return
     }
     let notNewer: Bool
@@ -47,7 +48,8 @@ public struct Publisher: Sendable {
   }
 
   public func upload(
-    zip: URL, latestJSON: URL?, appcast: URL?, version: String, bundleVersion: String
+    zip: URL, latestJSON: URL?, appcast: URL?, version: String, bundleVersion: String,
+    latestCopy: Bool = true
   ) throws {
     try rsync(zip, flags: "-avP", what: zip.lastPathComponent)
 
@@ -61,7 +63,7 @@ public struct Publisher: Sendable {
       try verifyAppcast(bundleVersion: bundleVersion)
     }
 
-    uploadLatestCopy(zip, as: config.latestZipName, version: version)
+    if latestCopy { uploadLatestCopy(zip, as: config.latestZipName, version: version) }
   }
 
   func verifyLatestJSON(version: String, attempts: Int = 1, delay: TimeInterval = 0) throws {
@@ -178,7 +180,7 @@ public struct Publisher: Sendable {
 
   /// Uploads the DMG and its version-less copy. Only warns on failure: the DMG is for website
   /// downloads, and Sparkle and the cask do not use it.
-  public func uploadDMG(_ dmg: URL, version: String) {
+  public func uploadDMG(_ dmg: URL, version: String, latestCopy: Bool = true) {
     Console.step("Uploading \(dmg.lastPathComponent) to \(config.uploadTarget)")
     let result = try? runner.run(
       "rsync", ["-avP", "-e", Self.ssh, path(dmg), config.uploadTarget], mode: .stream)
@@ -186,7 +188,7 @@ public struct Publisher: Sendable {
       Console.warn("\(dmg.lastPathComponent) upload failed. The ZIP, feeds and cask are not affected.")
       return
     }
-    uploadLatestCopy(dmg, as: config.latestDMGName, version: version)
+    if latestCopy { uploadLatestCopy(dmg, as: config.latestDMGName, version: version) }
   }
 
   /// Sets version, sha256 and `depends_on macos` in the tap's cask and commits only that file.
