@@ -72,7 +72,7 @@ Only `app` and `build.kind` are required. Unknown keys are an error.
 | `dmg` | `true` | Also build a signed, notarized DMG |
 | `latestJSON` | `true` | Also write and upload `latest.json` |
 | `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
-| `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision (Harbor) |
+| `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision |
 
 A `script` build (VirtualRemote):
 
