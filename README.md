@@ -25,6 +25,15 @@ Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPAT
 
 Unknown keys are an error. Without the file, every command except `setup` stops and points to `dispatch setup`.
 
+## Requirements
+
+- macOS 15 or later, Xcode command-line tools, and `xcodegen` for XcodeGen projects.
+- A Developer ID Application certificate in the Keychain, and a `notarytool` profile per app (`dispatch setup-notary`).
+- [Sparkle](https://sparkle-project.org) in the app, with the EdDSA private key in the login Keychain. Dispatch signs the ZIP with Sparkle's `sign_update` and writes the appcast.
+- A server you can reach with rsync over SSH, whose upload folder is served over HTTPS at `publicBaseURL`. Each app gets its own folder with the ZIP, DMG, `appcast.xml` and `latest.json`.
+- Optional: a Homebrew tap checkout whose `Casks/<cask>.rb` already exists. Dispatch only bumps a cask, it does not create one.
+- A `CHANGELOG.md` with a `## [<version>]` section of bullets for every release. Sparkle shows the section; its first bullet is the note in `latest.json`.
+
 ## Use
 
 Run from the root of an app repository that holds a `dispatch.json`:
@@ -46,18 +55,18 @@ dispatch publish                     # publish an already built release folder
 
 Only `app` and `build.kind` are required. Unknown keys are an error.
 
-`dispatch init` writes it for you. It detects the build style from the project files and carries over the scheme, project, notary profile, cask and feed folder from an existing `scripts/release.sh` (at the root or one folder down, as in Correctify). It writes only values that differ from the defaults, and notes what is missing (export options, changelog, a `build/` ignore rule).
+`dispatch init` writes it for you. It detects the build style from the project files and carries over the scheme, project, notary profile, cask and feed folder from an existing `scripts/release.sh` (at the root or one folder down). It writes only values that differ from the defaults, and notes what is missing (export options, changelog, a `build/` ignore rule).
 
 ```json
 {
-  "app": "Posta",
+  "app": "MyApp",
   "build": { "kind": "xcodeproj" }
 }
 ```
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `app` | required | App name, as in `Posta.app` |
+| `app` | required | App name, as in `MyApp.app` |
 | `build.kind` | required | `xcodeproj`, `xcodegen` or `script` |
 | `build.project` | `<app>.xcodeproj` | Xcode project (`xcodeproj`, `xcodegen`) |
 | `build.scheme` | app name | Scheme to archive |
@@ -74,23 +83,48 @@ Only `app` and `build.kind` are required. Unknown keys are an error.
 | `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
 | `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision |
 
-A `script` build (VirtualRemote):
+A `script` build, for an app whose own script makes the `.app` (a SwiftPM app, for example):
 
 ```json
 {
-  "app": "VirtualRemote",
+  "app": "MyApp",
   "build": {
     "kind": "script",
     "command": "UNIVERSAL=1 HARDENED=1 sh scripts/make-app.sh",
-    "appPath": "build/VirtualRemote.app",
+    "appPath": "build/MyApp.app",
     "infoPlist": "Resources/Info.plist"
   }
 }
 ```
 
-A `script` build runs with `SIGN_IDENTITY` exported as the Developer ID identity (unless it is already set), because VirtualRemote's `make-app.sh` signs ad hoc without it.
+A `script` build runs with `SIGN_IDENTITY` exported as the Developer ID identity (unless it is already set), so a script that signs ad hoc by default signs for distribution.
 
-These environment variables override the matching values, as they did in the release scripts: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`.
+### Export options
+
+Xcode builds export with `scripts/ExportOptions.plist` (`build.exportOptions` changes the path). For Developer ID:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>export</string>
+	<key>method</key>
+	<string>developer-id</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>teamID</key>
+	<string>ABCDE12345</string>
+</dict>
+</plist>
+```
+
+### Overrides
+
+These environment variables override the matching values: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`.
 
 `--config <file>` reads another config file instead of the repository's `dispatch.json`, for trying Dispatch on an app before committing a config to it.
 
@@ -102,10 +136,10 @@ These environment variables override the matching values, as they did in the rel
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.
 - Every app must be sandboxed unless `dispatch.json` sets `"sandbox": false`. `check` and the start of `release` read it from the build settings: `ENABLE_APP_SANDBOX = YES`, or `com.apple.security.app-sandbox` in the `CODE_SIGN_ENTITLEMENTS` file. A `script` build has no build settings, so only the signed app is checked. After the export, `release` checks the signed app's entitlements again (`codesign -d --entitlements -`).
 
-- `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, which is the marketing version in Posta and the build number in the other apps.
+- `sparkle:version` in the appcast is the built app's `CFBundleVersion`, read from the exported app. Sparkle compares it with the installed app's `CFBundleVersion`, so `CFBundleVersion` must grow with every release (usually a build number).
 - Required architectures follow the built app's `LSMinimumSystemVersion` (the build settings' `MACOSX_DEPLOYMENT_TARGET` if it is missing): below macOS 27 the app must be universal (`arm64` and `x86_64`), macOS 27 and later run only on Apple silicon, so `arm64` alone is enough. `check` prints which ones it will require.
 - An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
-- The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (`Native-*` for NativeKeys), or in `.build/artifacts` for a `script` build.
+- The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (which can differ from the app name), or in `.build/artifacts` for a `script` build.
 
 ## Develop
 
@@ -113,3 +147,7 @@ These environment variables override the matching values, as they did in the rel
 swift build
 swift test
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
