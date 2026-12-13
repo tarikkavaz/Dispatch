@@ -1,4 +1,5 @@
 {
+  "$schema" : "https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/schema/config.schema.json",
   "publicBaseURL" : "https://downloads.example.com",
   "signingIdentity" : "Developer ID Application: Jane Appleseed (ABCDE12345)",
   "tapDir" : "~/Code/homebrew-tap",

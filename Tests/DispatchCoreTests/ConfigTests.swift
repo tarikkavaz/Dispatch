@@ -66,6 +66,13 @@ struct ConfigTests {
     }
   }
 
+  @Test func schemaKeyIsAllowedAndWrittenByInit() throws {
+    let config = try decode(#"{"$schema": "x", "app": "Posta", "build": {"kind": "xcodeproj"}}"#)
+    let text = String(decoding: try Initializer.encode(config), as: UTF8.self)
+    #expect(text.contains(#""$schema" : "\#(AppConfig.schemaURL)""#))
+    #expect(try decode(text) == config)
+  }
+
   @Test func missingKindIsReported() {
     #expect(throws: ConfigError.missingKey("build.kind")) {
       try decode(#"{"app": "Posta", "build": {}}"#)

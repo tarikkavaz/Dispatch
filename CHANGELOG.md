@@ -27,4 +27,5 @@
 - `scripts/bootstrap.sh` installs or updates Dispatch in one command (`curl ... | sh`): downloads the source tarball, builds, installs the binary, runs `dispatch setup` when needed.
 - `dispatch-release` agent skill (release steps, failure table, new-app setup), linked into `~/.claude/skills` and `~/.codex/skills` by both install scripts.
 - `check` fails when the app's hand-written Info.plist has no `CFBundleExecutable`, instead of the release stopping after the export.
+- JSON schemas for `dispatch.json` and the user config in `schema/`; `"$schema"` is an allowed key, and `init` and `setup` write it.
 - MIT license. The README lists the requirements and shows a Developer ID `ExportOptions.plist`; examples and test fixtures use neutral names.

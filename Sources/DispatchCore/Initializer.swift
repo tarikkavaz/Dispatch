@@ -128,9 +128,7 @@ public enum Initializer {
 
   /// `dispatch.json` as written to disk: two-space JSON, keys sorted, newline at the end.
   public static func encode(_ config: AppConfig) throws -> Data {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    return try encoder.encode(config) + Data("\n".utf8)
+    try StrictJSON.encode(config, schema: AppConfig.schemaURL)
   }
 }
 
