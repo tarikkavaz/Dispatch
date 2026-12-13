@@ -4,13 +4,39 @@ One release CLI for Mac apps distributed outside the App Store: archive, sign, n
 
 ## Install
 
+Both ways need Xcode or the command-line tools, and both run `dispatch setup` when there is no user config yet.
+
+### One command
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/scripts/bootstrap.sh | sh
 ```
 
-It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary, installs it as `~/.local/bin/dispatch` and runs `dispatch setup` when there is no user config yet. Run it again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or tag, `BIN_DIR` and `DISPATCH_HOME` change the folders. It needs Xcode or the command-line tools.
+It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary and installs it as `~/.local/bin/dispatch`. Run the same command again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or tag, `BIN_DIR` and `DISPATCH_HOME` change the folders.
 
-From a clone, `sh scripts/install.sh` builds the clone instead and links `~/.local/bin/dispatch` to it, which suits working on Dispatch itself. Run it again after a pull.
+### From a clone
+
+For working on Dispatch itself:
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/tarikkavaz/Dispatch.git
+   cd Dispatch
+   ```
+
+2. Build it and link `~/.local/bin/dispatch` to the build (`BIN_DIR` changes the folder):
+
+   ```sh
+   sh scripts/install.sh
+   ```
+
+3. To update, pull and run the install script again:
+
+   ```sh
+   git pull
+   sh scripts/install.sh
+   ```
 
 ## User config
 
