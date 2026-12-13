@@ -40,20 +40,37 @@ public struct PublishExisting: Sendable {
     }
 
     let appcastURL = releaseDir.appending(path: "appcast.xml")
-    guard let appcastText = try? String(contentsOf: appcastURL, encoding: .utf8),
-      let local = Appcast.firstItem(in: appcastText)
-    else { throw PipelineError.notFound(path(appcastURL)) }
-    let version = local.shortVersion
-    let zip = releaseDir.appending(path: "\(config.appName)-\(version).zip")
-    guard fm.fileExists(atPath: path(zip)) else { throw PipelineError.notFound(path(zip)) }
-    // The appcast must describe this exact ZIP, or Sparkle would reject the download.
-    let size = try fm.attributesOfItem(atPath: path(zip))[.size] as? Int
-    guard local.length == size else { throw PipelineError.appcastDoesNotMatchZip(path(zip)) }
     let latestJSON = releaseDir.appending(path: "latest.json")
     let hasLatestJSON = config.feedURL != nil
     if hasLatestJSON && !fm.fileExists(atPath: path(latestJSON)) {
       throw PipelineError.notFound(path(latestJSON))
     }
+
+    let local: Record
+    if config.appcastURL != nil {
+      guard let appcastText = try? String(contentsOf: appcastURL, encoding: .utf8),
+        let item = Appcast.firstItem(in: appcastText)
+      else { throw PipelineError.notFound(path(appcastURL)) }
+      local = Record(item)
+    } else {
+      guard let text = try? String(contentsOf: latestJSON, encoding: .utf8),
+        let latest = LatestJSON.decode(text), let record = Record(latest)
+      else { throw PipelineError.notFound(path(latestJSON)) }
+      let app = releaseDir.appending(path: "export/\(config.appName).app")
+      local = Record(
+        version: record.version, bundleVersion: record.bundleVersion,
+        fingerprint: record.fingerprint,
+        minimumSystemVersion: try BundleInfo(app: app).minimumSystemVersion)
+    }
+    let version = local.version
+    let zip = releaseDir.appending(path: "\(config.appName)-\(version).zip")
+    guard fm.fileExists(atPath: path(zip)) else { throw PipelineError.notFound(path(zip)) }
+    // The record must describe this exact ZIP, or Sparkle or the checksum would reject it.
+    let size = try fm.attributesOfItem(atPath: path(zip))[.size] as? Int
+    let sha = try FileDigest.sha256(of: zip)
+    let matches =
+      config.appcastURL != nil ? local.fingerprint.hasSuffix("|\(size ?? -1)") : local.fingerprint == sha
+    guard matches else { throw PipelineError.appcastDoesNotMatchZip(path(zip)) }
     guard let minimum = local.minimumSystemVersion,
       let macOS = Homebrew.macOSSymbol(forDeploymentTarget: minimum)
     else { throw PipelineError.noMacOSSymbol(local.minimumSystemVersion ?? "?") }
@@ -61,13 +78,16 @@ public struct PublishExisting: Sendable {
 
     let publisher = Publisher(config: config, runner: runner)
     Console.step("Publishing \(config.appName) \(version) from \(releaseDir.lastPathComponent)")
-    let servedText = try publisher.fetch(config.appcastURL)
-    let served = servedText.flatMap { Appcast.firstItem(in: $0) }
+    let servedText = try publisher.fetch(publisher.recordURL)
+    let served: Record? =
+      config.appcastURL != nil
+      ? servedText.flatMap { Appcast.firstItem(in: $0) }.map(Record.init)
+      : servedText.flatMap { LatestJSON.decode($0) }.flatMap { Record($0) }
 
     var feedsUploaded = false
     switch Self.compare(local: local, served: served) {
     case .sameRelease:
-      Console.info("\(config.appcastURL) already serves this release. Skipping the ZIP and feeds.")
+      Console.info("\(publisher.recordURL) already serves this release. Skipping the ZIP and feeds.")
       publisher.uploadLatestCopy(zip, as: config.latestZipName, version: version)
     case .otherBytes:
       throw PipelineError.otherBytesServed(version)
@@ -75,7 +95,8 @@ public struct PublishExisting: Sendable {
       throw PipelineError.alreadyServed(version: version, served: servedVersion)
     case .notServed:
       try publisher.upload(
-        zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil, appcast: appcastURL,
+        zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil,
+        appcast: config.appcastURL != nil ? appcastURL : nil,
         version: version, bundleVersion: local.bundleVersion)
       feedsUploaded = true
     }
@@ -83,7 +104,6 @@ public struct PublishExisting: Sendable {
     let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
     if fm.fileExists(atPath: path(dmg)) { publisher.uploadDMG(dmg, version: version) }
 
-    let sha = try FileDigest.sha256(of: zip)
     var caskUpdated = false
     if let caskPath = config.caskPath, let cask = try? String(contentsOf: caskPath, encoding: .utf8),
       cask.contains("version \"\(version)\""), cask.contains("sha256 \"\(sha)\"")
@@ -106,14 +126,51 @@ public struct PublishExisting: Sendable {
     case newerServed(String)
   }
 
-  public static func compare(local: Appcast.Item, served: Appcast.Item?) -> Comparison {
-    guard let served else { return .notServed }
-    if served.shortVersion == local.shortVersion {
-      return served.edSignature == local.edSignature && served.length == local.length
-        ? .sameRelease : .otherBytes
+  /// One release as the release record describes it: the appcast's first item, or `latest.json`
+  /// for an app without Sparkle. `fingerprint` identifies the bytes: the Sparkle signature and
+  /// length, or the ZIP's SHA-256.
+  public struct Record: Equatable, Sendable {
+    public var version: String
+    public var bundleVersion: String
+    public var fingerprint: String
+    public var minimumSystemVersion: String?
+
+    public init(
+      version: String, bundleVersion: String, fingerprint: String, minimumSystemVersion: String?
+    ) {
+      self.version = version
+      self.bundleVersion = bundleVersion
+      self.fingerprint = fingerprint
+      self.minimumSystemVersion = minimumSystemVersion
     }
-    if let a = DottedVersion(local.shortVersion), let b = DottedVersion(served.shortVersion), a < b {
-      return .newerServed(served.shortVersion)
+
+    public init(_ item: Appcast.Item) {
+      self.init(
+        version: item.shortVersion, bundleVersion: item.bundleVersion,
+        fingerprint: "\(item.edSignature ?? "")|\(item.length.map(String.init) ?? "")",
+        minimumSystemVersion: item.minimumSystemVersion)
+    }
+
+    /// Nil for a `latest.json` without the SHA-256 (one written for a Sparkle app).
+    public init?(_ latest: LatestJSON) {
+      guard let sha = latest.sha256 else { return nil }
+      self.init(
+        version: latest.version, bundleVersion: latest.version, fingerprint: sha,
+        minimumSystemVersion: nil)
+    }
+  }
+
+  public static func compare(local: Appcast.Item, served: Appcast.Item?) -> Comparison {
+    compare(local: Record(local), served: served.map(Record.init))
+  }
+
+  public static func compare(local: Record, served: Record?) -> Comparison {
+    guard let served else { return .notServed }
+    if served.version == local.version {
+      return served.fingerprint == local.fingerprint ? .sameRelease : .otherBytes
+    }
+    if let a = DottedVersion(local.version), let b = DottedVersion(served.version), a < b {
+      return .newerServed(served.version)
     }
     return .notServed
   }

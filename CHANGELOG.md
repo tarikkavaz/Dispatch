@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `"sparkle": false` in `dispatch.json` releases an app without Sparkle: no Sparkle tools or key, no appcast. `latest.json` gets the ZIP's `url` and `sha256` and becomes the release record that the version guard and `dispatch publish` read. Sparkle apps' files are unchanged.
+
 ## [0.1.0] - 2026-12-13
 
 First public release.

@@ -69,7 +69,7 @@ Unknown keys are an error. Without the file, every command except `setup` stops 
 
 - macOS 15 or later, Xcode command-line tools, and `xcodegen` for XcodeGen projects.
 - A Developer ID Application certificate in the Keychain, and a `notarytool` profile per app (`dispatch setup-notary`).
-- [Sparkle](https://sparkle-project.org) in the app, with the EdDSA private key in the login Keychain. Dispatch signs the ZIP with Sparkle's `sign_update` and writes the appcast.
+- Usually [Sparkle](https://sparkle-project.org) in the app, with the EdDSA private key in the login Keychain. Dispatch signs the ZIP with Sparkle's `sign_update` and writes the appcast. An app without Sparkle sets `"sparkle": false`.
 - A server you can reach with rsync over SSH, whose upload folder is served over HTTPS at `publicBaseURL`. Each app gets its own folder with the ZIP, DMG, `appcast.xml` and `latest.json`.
 - Optional: a Homebrew tap checkout whose `Casks/<cask>.rb` already exists. Dispatch only bumps a cask, it does not create one.
 - A `CHANGELOG.md` with a `## [<version>]` section of bullets for every release. Sparkle shows the section; its first bullet is the note in `latest.json`.
@@ -119,7 +119,8 @@ Only `app` and `build.kind` are required. Unknown keys are an error. Both files 
 | `notaryProfile` | `<app>-notary` | Keychain profile for `notarytool` |
 | `changelog` | `CHANGELOG.md` | Must have a `## [<version>]` section with bullets |
 | `dmg` | `true` | Also build a signed, notarized DMG |
-| `latestJSON` | `true` | Also write and upload `latest.json` |
+| `latestJSON` | `true` | Also write and upload `latest.json`; required when `sparkle` is `false` |
+| `sparkle` | `true` | Sign the ZIP for Sparkle and publish `appcast.xml`. `false`: no Sparkle tools or key needed, and `latest.json` gets the ZIP's `url` and `sha256` and is the release record |
 | `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
 | `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision |
 
@@ -170,7 +171,7 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 
 ## Notes
 
-- Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back), `<App>-latest.zip` (a failure only warns), then, when a tap is configured, the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
+- Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back, Sparkle apps only), `<App>-latest.zip` (a failure only warns), then, when a tap is configured, the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
 - A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.

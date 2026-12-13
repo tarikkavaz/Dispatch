@@ -237,7 +237,24 @@ struct PreflightTests {
       .run(upload: true, generateProject: false)
     #expect(result.info == VersionInfo(version: "1.2.0", buildNumber: "52", minimumSystemVersion: "14.0"))
     #expect(result.macOSSymbol == ":sonoma")
-    #expect(result.sparkleBin.path() == "/sparkle")
+    #expect(result.sparkleBin?.path() == "/sparkle")
+  }
+
+  @Test func withoutSparkleNoToolsOrKeyAreNeeded() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let app = AppConfig(
+      app: "Demo", build: .init(kind: .script, command: "true", appPath: "build/Demo.app", infoPlist: "Info.plist"),
+      sparkle: false)
+    let resolved = try ResolvedConfig(
+      config: app, repoRoot: config.repoRoot,
+      environment: ["TAP_DIR": config.tapDir!.path(percentEncoded: false)], user: .fixture)
+    #expect(resolved.appcastURL == nil)
+    let fake = runner()
+    fake.missingTools = ["/nowhere/sign_update"]
+    let result = try Preflight(config: resolved, runner: fake, environment: ["SPARKLE_BIN": "/nowhere"])
+      .run(upload: true, generateProject: false)
+    #expect(result.sparkleBin == nil)
+    #expect(!fake.calls.contains { $0.first?.hasSuffix("generate_keys") == true })
   }
 
   @Test func reportsEachMissingPrerequisite() throws {

@@ -20,13 +20,21 @@ public struct Publisher: Sendable {
     return result.succeeded ? result.output : nil
   }
 
-  /// Refuses a version the appcast already serves, or an older one. A version is never published
-  /// twice with different bytes: the cask pins the hash and Sparkle pins the signature.
+  /// The release record: `appcast.xml`, or `latest.json` for an app without Sparkle.
+  var recordURL: String { config.appcastURL ?? config.feedURL ?? "" }
+
+  /// The version the release record serves, or nil before the first release.
+  func servedVersion() throws -> String? {
+    guard let text = try fetch(recordURL) else { return nil }
+    return config.appcastURL != nil
+      ? Appcast.servedShortVersion(in: text) : LatestJSON.decode(text)?.version
+  }
+
+  /// Refuses a version the release record already serves, or an older one. A version is never
+  /// published twice with different bytes: the cask pins the hash and Sparkle pins the signature.
   public func checkNotServed(version: String) throws {
-    guard let xml = try fetch(config.appcastURL),
-      let served = Appcast.servedShortVersion(in: xml)
-    else {
-      Console.warn("\(config.appcastURL) serves no appcast yet. Treating this as the first release.")
+    guard let served = try servedVersion() else {
+      Console.warn("\(recordURL) serves no release yet. Treating this as the first release.")
       return
     }
     let notNewer: Bool
@@ -39,27 +47,27 @@ public struct Publisher: Sendable {
   }
 
   public func upload(
-    zip: URL, latestJSON: URL?, appcast: URL, version: String, bundleVersion: String
+    zip: URL, latestJSON: URL?, appcast: URL?, version: String, bundleVersion: String
   ) throws {
     try rsync(zip, flags: "-avP", what: zip.lastPathComponent)
 
     if let latestJSON, let feedURL = config.feedURL {
       try rsync(latestJSON, flags: "-av", what: "latest.json")
-      let served = try fetch(feedURL).flatMap {
-        try? JSONDecoder().decode(LatestJSON.self, from: Data($0.utf8)).version
-      }
+      let served = try fetch(feedURL).flatMap { LatestJSON.decode($0)?.version }
       guard served == version else {
         throw PipelineError.servedMismatch(url: feedURL, served: served, expected: version)
       }
       Console.info("Verified \(feedURL) serves version \(version).")
     }
 
-    try rsync(appcast, flags: "-av", what: "appcast.xml")
-    let served = try fetch(config.appcastURL).flatMap { Appcast.servedBundleVersion(in: $0) }
-    guard served == bundleVersion else {
-      throw PipelineError.servedMismatch(url: config.appcastURL, served: served, expected: bundleVersion)
+    if let appcast, let appcastURL = config.appcastURL {
+      try rsync(appcast, flags: "-av", what: "appcast.xml")
+      let served = try fetch(appcastURL).flatMap { Appcast.servedBundleVersion(in: $0) }
+      guard served == bundleVersion else {
+        throw PipelineError.servedMismatch(url: appcastURL, served: served, expected: bundleVersion)
+      }
+      Console.info("Verified \(appcastURL) serves version \(bundleVersion).")
     }
-    Console.info("Verified \(config.appcastURL) serves version \(bundleVersion).")
 
     uploadLatestCopy(zip, as: config.latestZipName, version: version)
   }

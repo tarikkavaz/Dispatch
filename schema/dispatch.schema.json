@@ -35,6 +35,7 @@
     "dmg": { "type": "boolean", "description": "Also build a signed, notarized DMG. Default: true." },
     "latestJSON": { "type": "boolean", "description": "Also write and upload latest.json. Default: true." },
     "test": { "type": "string", "description": "Command run with /bin/sh -c before the build, such as swift test." },
-    "sandbox": { "type": "boolean", "description": "The app must turn on the App Sandbox. Default: true." }
+    "sandbox": { "type": "boolean", "description": "The app must turn on the App Sandbox. Default: true." },
+    "sparkle": { "type": "boolean", "description": "Sign the ZIP for Sparkle and publish appcast.xml. false: latest.json, with the ZIP's url and sha256, is the release record. Default: true." }
   }
 }
