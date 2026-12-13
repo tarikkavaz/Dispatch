@@ -59,13 +59,17 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// A command run with `/bin/sh -c` from the repository root before the build, such as
   /// `swift test`. The release stops when it fails. Default: none.
   public var test: String?
+  /// The app must turn on the App Sandbox (`com.apple.security.app-sandbox`); `check` and
+  /// `release` fail without it. False only for an app that is unsandboxed by decision. Default: true.
+  public var sandbox: Bool?
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
-    latestJSON: Bool? = nil, test: String? = nil
+    latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil
   ) {
     self.test = test
+    self.sandbox = sandbox
     self.app = app
     self.build = build
     self.cask = cask
@@ -80,6 +84,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   static let topLevelKeys: Set<String> = [
     "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
+    "sandbox",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",

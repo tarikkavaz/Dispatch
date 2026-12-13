@@ -186,7 +186,7 @@ public struct ReleasePipeline: Sendable {
   }
 
   func verify(appURL: URL, info: VersionInfo) throws -> BundleInfo {
-    Console.step("Verifying signature, hardened runtime and architectures")
+    Console.step("Verifying signature, hardened runtime, sandbox and architectures")
     guard FileManager.default.fileExists(atPath: path(appURL)) else {
       throw PipelineError.notFound(path(appURL))
     }
@@ -197,6 +197,13 @@ public struct ReleasePipeline: Sendable {
     try runner.checked("codesign", ["--verify", "--deep", "--strict", "--verbose=2", path(appURL)], mode: .stream)
     let details = try runner.checked("codesign", ["-dv", "--verbose=4", path(appURL)], mode: .captureMerged)
     try Signing.check(details: details, identity: config.signingIdentity)
+    if config.requireSandbox {
+      let entitlements = try runner.checked(
+        "codesign", ["-d", "--entitlements", "-", "--xml", path(appURL)])
+      guard Sandbox.isEnabled(entitlements: Data(entitlements.utf8)) else {
+        throw PipelineError.notSandboxed("The exported app")
+      }
+    }
     let executable = appURL.appending(path: "Contents/MacOS/\(bundle.executable)")
     let archs = try runner.checked("lipo", ["-archs", path(executable)])
     // The built app's own minimum wins; the build settings are the fallback.
@@ -235,11 +242,13 @@ public struct ReleasePipeline: Sendable {
     try runner.checked("ditto", [path(appURL), path(staging.appending(path: appURL.lastPathComponent))])
     try fm.createSymbolicLink(
       at: staging.appending(path: "Applications"), withDestinationURL: URL(filePath: "/Applications"))
+    // `hdiutil create` is deprecated from macOS 27. The image is APFS, which every supported
+    // macOS mounts.
     try runner.checked(
-      "hdiutil",
+      "diskutil",
       [
-        "create", "-volname", config.appName, "-srcfolder", path(staging), "-fs", "HFS+",
-        "-format", "UDZO", "-ov", path(dmg),
+        "image", "create", "from", "--format", "UDZO", "--volumeName", config.appName,
+        path(staging), path(dmg),
       ])
     // The staged copy is an app bundle too; remove it before Launch Services sees it.
     try? fm.removeItem(at: staging)

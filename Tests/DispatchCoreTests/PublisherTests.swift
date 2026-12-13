@@ -168,11 +168,13 @@ struct DMGTests {
     #expect(dmg.lastPathComponent == "Posta-0.4.10.dmg")
     let steps = runner.calls.map { $0.prefix(2).joined(separator: " ") }
     #expect(steps == [
-      "ditto \(app.path(percentEncoded: false))", "hdiutil create", "codesign --sign",
+      "ditto \(app.path(percentEncoded: false))", "diskutil image", "codesign --sign",
       "xcrun notarytool", "xcrun stapler", "xcrun stapler", "spctl --assess",
     ])
-    let create = try #require(runner.calls.first { $0.first == "hdiutil" })
+    let create = try #require(runner.calls.first { $0.first == "diskutil" })
+    #expect(Array(create.prefix(4)) == ["diskutil", "image", "create", "from"])
     #expect(create.contains("UDZO") && create.contains("Posta"))
+    #expect(create.last == dmg.path(percentEncoded: false))
     #expect(!FileManager.default.fileExists(atPath: tmp.appending(path: "dmg").path(percentEncoded: false)))
     #expect(FileManager.default.fileExists(
       atPath: tmp.appending(path: "dmg-notarization-result.json").path(percentEncoded: false)))

@@ -1,7 +1,6 @@
 # Changelog
 
 ## [Unreleased]
-
 - Package skeleton: `dispatch` CLI with `check`, `setup-notary`, `release` and `init` commands (only `check` works so far, and only prints the resolved config).
 - `dispatch.json` config with strict key checking and the defaults the per-app release scripts used.
 - Changelog to Sparkle HTML, `latest.json`, appcast and cask edit, matching the release scripts' output.
@@ -20,3 +19,5 @@
 - Quieter uploads: no SSH terminal warning, no curl error for an appcast that does not exist yet.
 - `xcodegen generate` runs in the folder that holds `project.yml`, so a project in a subfolder works.
 - A signed, notarized and stapled DMG with an `/Applications` link, uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` for website downloads.
+- `check` and `release` fail when the app does not turn on the App Sandbox. `"sandbox": false` in `dispatch.json` opts out for an app that is unsandboxed by decision.
+- The DMG is made with `diskutil image create from` (APFS, UDZO) instead of the deprecated `hdiutil create`.
