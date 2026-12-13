@@ -32,12 +32,14 @@ Nothing on the runner comes from a Keychain you set up by hand:
 | `UPLOAD_ROOT` | `casks` |
 | `PUBLIC_BASE_URL` | `https://downloads.example.com` |
 | `TAP_REPOSITORY` | `jane/homebrew-tap` |
-| `XCODE_VERSION` | `16.4`; must be installed on the runner image |
+| `XCODE_VERSION` | Optional, such as `26.6`; must be installed on the runner image. Default: the newest one |
 | `SCHEME` | The Xcode scheme, if it differs from the repository name |
 
 ## Notes
 
-- The workflow runs on `macos-15`. If the app needs a newer SDK than the runner image has, change `runs-on` and `XCODE_VERSION` together.
+- The workflow runs on `macos-26` with the newest installed Xcode. `macos-15` tops out at Xcode 16.4 (Swift 6.1), which cannot resolve packages that need Swift tools 6.2, such as KeyboardShortcuts 3.1. Tested on 2026-12-13: an app built, signed with the imported certificate, notarized with the API key and signed for Sparkle with the key file on `macos-26` (Xcode 26.6) in about five minutes.
+- Try it first without publishing: change the release step to `dispatch release --no-upload --no-reveal` and keep the build with `actions/upload-artifact`. That run needs only the certificate, the API key and the Sparkle key, not the deploy key or the tap token.
+- On a private repository, GitHub counts macOS minutes ten times; one release takes about five to fifteen of them.
 - `release --push-tap --tag` pushes the tap with `TAP_TOKEN` and the `v<version>` tag with the workflow's own token (`permissions: contents: write`). A tag pushed by the workflow token does not start other workflows.
 - A release that stops during the upload is finished from a Mac with `dispatch publish`, or by running the workflow again only after checking what is already served: `dispatch release` refuses a version that is already out.
 - The keys exist on the runner only while the job runs; the last step deletes them even when the release fails.

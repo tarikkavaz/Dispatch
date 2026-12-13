@@ -16,14 +16,21 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # Pick the Xcode the app needs; the runner image lists the installed ones.
+      # XCODE_VERSION picks an installed Xcode; without it, the newest one on the image.
       - name: Xcode
-        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION || '16.4' }}.app"
+        run: |
+          if [ -n "${{ vars.XCODE_VERSION }}" ]; then
+            xcode="/Applications/Xcode_${{ vars.XCODE_VERSION }}.app"
+          else
+            xcode="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          fi
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
 
       - name: Install Dispatch and XcodeGen
         run: brew install tarikkavaz/tap/dispatch xcodegen
