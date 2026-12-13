@@ -14,6 +14,14 @@ curl -fsSL https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/scripts/
 
 It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary and installs it as `~/.local/bin/dispatch`. Run the same command again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or a release tag (`curl ... | DISPATCH_REF=v0.1.0 sh`), `BIN_DIR` and `DISPATCH_HOME` change the folders.
 
+### Homebrew
+
+```sh
+brew install tarikkavaz/tap/dispatch
+```
+
+It builds the latest release from source. The agent skill and the schemas are in `$(brew --prefix)/share/dispatch`; `brew info dispatch` shows how to link the skill.
+
 ### From a clone
 
 For working on Dispatch itself:
@@ -179,6 +187,8 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 swift build
 swift test
 ```
+
+To release Dispatch itself: move the `[Unreleased]` entries in `CHANGELOG.md` into a new `## [x.y.z] - date` section, set `DispatchVersion.current` to the same version (a test checks they match), merge, tag `vx.y.z`, create the GitHub release, then update `url` and `sha256` in `Formula/dispatch.rb` in the tap.
 
 ## License
 
