@@ -40,7 +40,7 @@ Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in 
 | Stopped before or during notarization | `dispatch release --resume` continues the newest export at notarization |
 | Stopped during the upload | `dispatch publish`, never `release` again: it skips what is already served and finishes the rest |
 | Keychain profile is missing | `dispatch setup-notary <apple-id>`; the user types the app-specific password |
-| Sparkle tools not found | Build the app once in Xcode, or set `SPARKLE_BIN` |
+| Sparkle tools not found | Build the app once in Xcode, or set `SPARKLE_BIN`. An app without Sparkle sets `"sparkle": false` in `dispatch.json` |
 
 ## Setting up a new app
 

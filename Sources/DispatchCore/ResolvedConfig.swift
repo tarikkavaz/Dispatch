@@ -22,7 +22,8 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var uploadTarget: String
   public var downloadURLPrefix: String
   public var feedURL: String?
-  public var appcastURL: String
+  /// Nil for an app without Sparkle (`"sparkle": false`); `latest.json` is then the release record.
+  public var appcastURL: String?
   public var latestZipName: String
   public var latestDMGName: String
 
@@ -90,7 +91,9 @@ public struct ResolvedConfig: Equatable, Sendable {
       env("UPLOAD_TARGET") ?? "\(user.uploadHost):\(root.isEmpty ? "" : root + "/")\(folder)/"
     downloadURLPrefix = env("DOWNLOAD_URL_PREFIX") ?? publicFolder
     feedURL = (config.latestJSON ?? true) ? (env("FEED_URL") ?? publicFolder + "latest.json") : nil
-    appcastURL = env("APPCAST_URL") ?? publicFolder + "appcast.xml"
+    let sparkle = config.sparkle ?? true
+    guard sparkle || feedURL != nil else { throw ConfigError.noReleaseRecord }
+    appcastURL = sparkle ? (env("APPCAST_URL") ?? publicFolder + "appcast.xml") : nil
     latestZipName = "\(app)-latest.zip"
     latestDMGName = "\(app)-latest.dmg"
 

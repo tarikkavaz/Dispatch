@@ -1,14 +1,24 @@
 import Foundation
 
 /// `latest.json`, the version file that installs from before Sparkle (UpdateNotice) still read.
+/// For an app without Sparkle it is also the release record, with the ZIP's address and SHA-256.
 public struct LatestJSON: Codable, Equatable, Sendable {
   public var version: String
   /// The first bullet of the version's changelog section.
   public var notes: String
+  /// Without Sparkle only: the ZIP's address and SHA-256.
+  public var url: String?
+  public var sha256: String?
 
-  public init(version: String, notes: String) {
+  public init(version: String, notes: String, url: String? = nil, sha256: String? = nil) {
     self.version = version
     self.notes = notes
+    self.url = url
+    self.sha256 = sha256
+  }
+
+  public static func decode(_ text: String) -> LatestJSON? {
+    try? JSONDecoder().decode(LatestJSON.self, from: Data(text.utf8))
   }
 
   public func encoded() throws -> Data {

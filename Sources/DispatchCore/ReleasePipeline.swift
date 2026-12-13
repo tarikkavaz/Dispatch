@@ -28,7 +28,7 @@ public struct ReleaseOutput: Sendable {
   public var uploadZip: URL
   public var sha256: String
   public var latestJSON: URL?
-  public var appcast: URL
+  public var appcast: URL?
   public var dmg: URL?
   public var bundle: BundleInfo
   public var uploaded: Bool
@@ -117,7 +117,7 @@ public struct ReleasePipeline: Sendable {
     let sha = try FileDigest.sha256(of: uploadZip)
 
     let feeds = try writeFeeds(
-      info: info, bundle: bundle, uploadZip: uploadZip, releaseDir: releaseDir,
+      info: info, bundle: bundle, uploadZip: uploadZip, sha256: sha, releaseDir: releaseDir,
       sparkleBin: preflight.sparkleBin, now: now)
 
     // Before any upload, so a DMG that fails notarization stops the release with nothing published.
@@ -289,25 +289,32 @@ public struct ReleasePipeline: Sendable {
   }
 
   func writeFeeds(
-    info: VersionInfo, bundle: BundleInfo, uploadZip: URL, releaseDir: URL, sparkleBin: URL,
-    now: Date
-  ) throws -> (latestJSON: URL?, appcast: URL) {
-    Console.step("Writing latest.json and appcast.xml")
+    info: VersionInfo, bundle: BundleInfo, uploadZip: URL, sha256: String, releaseDir: URL,
+    sparkleBin: URL?, now: Date
+  ) throws -> (latestJSON: URL?, appcast: URL?) {
+    Console.step(sparkleBin == nil ? "Writing latest.json" : "Writing latest.json and appcast.xml")
     let changelog = try Changelog(contentsOf: config.changelogPath)
+    let downloadURL = config.downloadURLPrefix + uploadZip.lastPathComponent
     var latestURL: URL?
     if config.feedURL != nil {
       let url = releaseDir.appending(path: "latest.json")
       let notes = changelog.firstBullet(for: info.version) ?? ""
-      try LatestJSON(version: info.version, notes: notes).encoded().write(to: url)
+      // Without Sparkle, latest.json is the release record, so it pins the ZIP.
+      let latest =
+        sparkleBin == nil
+        ? LatestJSON(version: info.version, notes: notes, url: downloadURL, sha256: sha256)
+        : LatestJSON(version: info.version, notes: notes)
+      try latest.encoded().write(to: url)
       latestURL = url
     }
+    guard let sparkleBin else { return (latestURL, nil) }
     let signOutput = try runner.checked(
       sparkleBin.appending(path: "sign_update").path(percentEncoded: false), [path(uploadZip)])
     let appcast = Appcast(
       appName: config.appName, shortVersion: bundle.shortVersion,
       bundleVersion: bundle.bundleVersion, minimumSystemVersion: info.minimumSystemVersion,
       notesHTML: try changelog.html(for: info.version),
-      downloadURL: config.downloadURLPrefix + uploadZip.lastPathComponent,
+      downloadURL: downloadURL,
       signature: try SparkleSignature(signUpdateOutput: signOutput), date: now)
     let appcastURL = releaseDir.appending(path: "appcast.xml")
     try Data(try appcast.xml().utf8).write(to: appcastURL)
@@ -342,7 +349,7 @@ public struct ReleasePipeline: Sendable {
     Console.info("\(config.appName) \(info.version) (\(output.bundle.bundleVersion)) is signed, notarized, stapled and packaged.")
     Console.info("Upload ZIP: \(path(output.uploadZip))")
     if let latest = output.latestJSON { Console.info("latest.json: \(path(latest))") }
-    Console.info("appcast.xml: \(path(output.appcast))")
+    if let appcast = output.appcast { Console.info("appcast.xml: \(path(appcast))") }
     if let dmg = output.dmg { Console.info("DMG: \(path(dmg))") }
     Console.info("SHA-256: \(output.sha256)")
     if output.uploaded {

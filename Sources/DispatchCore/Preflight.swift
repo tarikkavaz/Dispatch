@@ -4,7 +4,8 @@ import Foundation
 /// profile, Sparkle tools and key, version, changelog, Homebrew symbol and tap.
 public struct Preflight: Sendable {
   public struct Result: Sendable {
-    public var sparkleBin: URL
+    /// Nil for an app without Sparkle.
+    public var sparkleBin: URL?
     public var info: VersionInfo
     public var macOSSymbol: String
     public var sandbox: SandboxCheck
@@ -62,12 +63,16 @@ public struct Preflight: Sendable {
       mode: .silent)
     guard history.succeeded else { throw PipelineError.notaryProfileInvalid(config.notaryProfile) }
 
-    guard let sparkleBin = Self.sparkleBin(config: config, environment: environment),
-      runner.isAvailable(sparkleBin.appending(path: "sign_update").path(percentEncoded: false))
-    else { throw PipelineError.sparkleToolsNotFound }
-    let key = try runner.run(
-      sparkleBin.appending(path: "generate_keys").path(percentEncoded: false), ["-p"], mode: .silent)
-    guard key.succeeded else { throw PipelineError.sparkleKeyMissing }
+    var sparkleBin: URL?
+    if config.appcastURL != nil {
+      guard let bin = Self.sparkleBin(config: config, environment: environment),
+        runner.isAvailable(bin.appending(path: "sign_update").path(percentEncoded: false))
+      else { throw PipelineError.sparkleToolsNotFound }
+      let key = try runner.run(
+        bin.appending(path: "generate_keys").path(percentEncoded: false), ["-p"], mode: .silent)
+      guard key.succeeded else { throw PipelineError.sparkleKeyMissing }
+      sparkleBin = bin
+    }
 
     let settings = try buildSettings(generateProject: generateProject)
     let info =

@@ -63,14 +63,18 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// The app must turn on the App Sandbox (`com.apple.security.app-sandbox`); `check` and
   /// `release` fail without it. False only for an app that is unsandboxed by decision. Default: true.
   public var sandbox: Bool?
+  /// Sign the ZIP for Sparkle and publish `appcast.xml`. False for an app without Sparkle:
+  /// `latest.json`, with the ZIP's SHA-256, is then the release record. Default: true.
+  public var sparkle: Bool?
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
-    latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil
+    latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil, sparkle: Bool? = nil
   ) {
     self.test = test
     self.sandbox = sandbox
+    self.sparkle = sparkle
     self.app = app
     self.build = build
     self.cask = cask
@@ -89,7 +93,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   static let topLevelKeys: Set<String> = [
     "$schema", "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
-    "sandbox",
+    "sandbox", "sparkle",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",
@@ -172,6 +176,7 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
   /// No user config at the path. `dispatch setup` writes one.
   case userConfigMissing(String)
   case noTeamID(String)
+  case noReleaseRecord
   /// An error in the file at the path.
   case inFile(String, ConfigError)
 
@@ -194,6 +199,8 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
       "No user config at \(path). Run `dispatch setup` to write it (DISPATCH_CONFIG sets another path)."
     case .noTeamID(let identity):
       "Cannot read a team ID from \"\(identity)\". Set teamID in the user config."
+    case .noReleaseRecord:
+      "\"sparkle\": false needs latest.json: without an appcast it records the served release. Remove \"latestJSON\": false."
     case .inFile(let path, let error): "\(path): \(error.description)"
     }
   }

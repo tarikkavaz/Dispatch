@@ -173,9 +173,9 @@ extension DispatchCommand {
       }
       print("Signing identity: \(config.signingIdentity)")
       print("Notary profile: \(config.notaryProfile)")
-      print("Sparkle tools: \(result.sparkleBin.path(percentEncoded: false))")
+      print("Sparkle tools: \(result.sparkleBin?.path(percentEncoded: false) ?? "not used (\"sparkle\": false)")")
       print("Upload target: \(config.uploadTarget)")
-      print("Appcast: \(config.appcastURL)")
+      print("Appcast: \(config.appcastURL ?? "none, latest.json is the release record")")
       if let feed = config.feedURL { print("latest.json: \(feed)") }
       print("Cask: \(config.caskPath?.path(percentEncoded: false) ?? "none (no tap in the user config)")")
       print("DMG: \(config.makeDMG ? "yes" : "no")")

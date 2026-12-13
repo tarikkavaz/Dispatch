@@ -126,6 +126,50 @@ struct PublishExistingTests {
     }
   }
 
+  @Test func withoutSparkleLatestJSONIsTheRecord() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let noSparkle = try ResolvedConfig(
+      config: AppConfig(app: "Posta", build: .init(kind: .xcodeproj), sparkle: false),
+      repoRoot: tmp.appending(path: "repo"),
+      environment: ["TAP_DIR": tmp.appending(path: "tap").path(percentEncoded: false)], user: .fixture)
+    let zip = releaseDir.appending(path: "Posta-0.4.11.zip")
+    let sha = try FileDigest.sha256(of: zip)
+    try LatestJSON(version: "0.4.11", notes: "x", url: "u", sha256: sha).encoded()
+      .write(to: releaseDir.appending(path: "latest.json"))
+    try FileManager.default.removeItem(at: releaseDir.appending(path: "appcast.xml"))
+    let contents = releaseDir.appending(path: "export/Posta.app/Contents")
+    try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+    let plist: [String: Any] = [
+      "CFBundleShortVersionString": "0.4.11", "CFBundleVersion": "0.4.11",
+      "CFBundleExecutable": "Posta", "LSMinimumSystemVersion": "14.0",
+    ]
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+      .write(to: contents.appending(path: "Info.plist"))
+
+    let runner = runner(serving: nil)
+    let publish = PublishExisting(config: noSparkle, runner: runner)
+    let first = try publish.run(releaseDir: releaseDir)
+    #expect(first == .init(feedsUploaded: true, caskUpdated: true))
+    #expect(rsyncedFiles(runner) == ["Posta-0.4.11.zip", "latest.json", "Posta-0.4.11.zip"])
+    #expect(try publish.run(releaseDir: releaseDir) == .init(feedsUploaded: false, caskUpdated: false))
+  }
+
+  @Test func latestJSONPinsTheZipOnlyWithoutSparkle() throws {
+    #expect(String(decoding: try LatestJSON(version: "1", notes: "n").encoded(), as: UTF8.self)
+      == #"{"notes":"n","version":"1"}"#)
+    let pinned = LatestJSON(version: "1", notes: "n", url: "https://x/A-1.zip", sha256: "ab")
+    #expect(String(decoding: try pinned.encoded(), as: UTF8.self)
+      == #"{"notes":"n","sha256":"ab","url":"https://x/A-1.zip","version":"1"}"#)
+  }
+
+  @Test func sparkleOffNeedsLatestJSON() {
+    #expect(throws: ConfigError.noReleaseRecord) {
+      try ResolvedConfig(
+        config: AppConfig(app: "A", build: .init(kind: .xcodeproj), latestJSON: false, sparkle: false),
+        repoRoot: URL(filePath: "/r"), user: .fixture)
+    }
+  }
+
   @Test func findsTheNewestReleaseFolder() throws {
     defer { try? FileManager.default.removeItem(at: tmp) }
     try FileManager.default.createDirectory(
