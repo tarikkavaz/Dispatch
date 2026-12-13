@@ -1,0 +1,119 @@
+# Example GitHub Actions workflow that releases a Mac app with Dispatch.
+# Copy it to .github/workflows/release.yml in the app repository and read docs/ci-release.md
+# for the secrets and variables it expects. Run it from the Actions tab after the version bump
+# and changelog are merged.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # dispatch release --tag pushes the v<version> tag
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pick the Xcode the app needs; the runner image lists the installed ones.
+      - name: Xcode
+        run: sudo xcode-select -s "/Applications/Xcode_${{ vars.XCODE_VERSION || '16.4' }}.app"
+
+      - name: Install Dispatch and XcodeGen
+        run: brew install tarikkavaz/tap/dispatch xcodegen
+
+      - name: Signing certificate in a temporary keychain
+        env:
+          CERTIFICATE_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+      - name: Keys, SSH and the Dispatch user config
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$SPARKLE_PRIVATE_KEY" > "$RUNNER_TEMP/sparkle-ed-key"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/sparkle-ed-key"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/dispatch_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/dispatch_deploy
+          cat >> ~/.ssh/config <<EOF
+          Host ${{ vars.UPLOAD_HOST }}
+            HostName ${{ vars.UPLOAD_SSH_HOSTNAME }}
+            User ${{ vars.UPLOAD_SSH_USER }}
+            IdentityFile ~/.ssh/dispatch_deploy
+            IdentitiesOnly yes
+          EOF
+
+          mkdir -p ~/.config/dispatch
+          cat > ~/.config/dispatch/config.json <<EOF
+          {
+            "signingIdentity": "${{ vars.SIGNING_IDENTITY }}",
+            "uploadHost": "${{ vars.UPLOAD_HOST }}",
+            "uploadRoot": "${{ vars.UPLOAD_ROOT }}",
+            "publicBaseURL": "${{ vars.PUBLIC_BASE_URL }}",
+            "tapDir": "$RUNNER_TEMP/tap",
+            "notaryKey": {
+              "path": "$RUNNER_TEMP/AuthKey.p8",
+              "keyID": "${{ secrets.ASC_KEY_ID }}",
+              "issuer": "${{ secrets.ASC_ISSUER_ID }}"
+            },
+            "sparkleKeyFile": "$RUNNER_TEMP/sparkle-ed-key"
+          }
+          EOF
+
+      # Optional: the Homebrew tap. Remove this step and "tapDir" above to skip the cask.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.TAP_REPOSITORY }}
+          token: ${{ secrets.TAP_TOKEN }}
+          path: tap-checkout
+      - name: Move the tap out of the app repository
+        run: |
+          mv tap-checkout "$RUNNER_TEMP/tap"
+          git -C "$RUNNER_TEMP/tap" config user.name "github-actions[bot]"
+          git -C "$RUNNER_TEMP/tap" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # The Sparkle tools come from the resolved Swift packages.
+      - name: Resolve packages
+        run: |
+          if [ -f project.yml ]; then xcodegen generate; fi
+          project="$(ls -d *.xcodeproj | head -1)"
+          xcodebuild -resolvePackageDependencies -project "$project" -scheme "${{ vars.SCHEME || github.event.repository.name }}"
+
+      - name: Check
+        run: dispatch check
+
+      - name: Release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          dispatch release --no-reveal --push-tap --tag
+
+      - name: Clean up
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/sparkle-ed-key" ~/.ssh/dispatch_deploy
