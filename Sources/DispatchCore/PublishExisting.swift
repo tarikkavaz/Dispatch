@@ -85,15 +85,15 @@ public struct PublishExisting: Sendable {
 
     let sha = try FileDigest.sha256(of: zip)
     var caskUpdated = false
-    if let cask = try? String(contentsOf: config.caskPath, encoding: .utf8),
+    if let caskPath = config.caskPath, let cask = try? String(contentsOf: caskPath, encoding: .utf8),
       cask.contains("version \"\(version)\""), cask.contains("sha256 \"\(sha)\"")
     {
       Console.info("The cask already has \(version) with this ZIP's hash.")
     } else {
       caskUpdated = try publisher.bumpCask(version: version, sha256: sha, macOS: macOS)
     }
-    if caskUpdated {
-      Console.info("Cask updated and committed. Push the tap: git -C \(path(config.tapDir)) push")
+    if caskUpdated, let tapDir = config.tapDir {
+      Console.info("Cask updated and committed. Push the tap: git -C \(path(tapDir)) push")
     }
     Console.info("\(config.appName) \(version) is published.")
     return Outcome(feedsUploaded: feedsUploaded, caskUpdated: caskUpdated)

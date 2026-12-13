@@ -350,8 +350,8 @@ public struct ReleasePipeline: Sendable {
     } else {
       Console.info("Nothing uploaded and the cask left alone (--no-upload).")
     }
-    if output.caskUpdated {
-      Console.info("Cask updated and committed. Push the tap: git -C \(path(config.tapDir)) push")
+    if output.caskUpdated, let tapDir = config.tapDir {
+      Console.info("Cask updated and committed. Push the tap: git -C \(path(tapDir)) push")
     }
   }
 

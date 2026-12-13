@@ -21,3 +21,6 @@
 - A signed, notarized and stapled DMG with an `/Applications` link, uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` for website downloads.
 - `check` and `release` fail when the app does not turn on the App Sandbox. `"sandbox": false` in `dispatch.json` opts out for an app that is unsandboxed by decision.
 - The DMG is made with `diskutil image create from` (APFS, UDZO) instead of the deprecated `hdiutil create`.
+- User config at `~/.config/dispatch/config.json` (or `DISPATCH_CONFIG`) holds the signing identity, upload host and folder, public URL and tap, instead of built-in values. `dispatch setup` writes it; `config.example.json` shows the keys; `scripts/install.sh` builds, links and runs setup.
+- The Homebrew tap is optional: without `tapDir`, releases skip the tap check and the cask bump.
+- Config errors name the file they come from.

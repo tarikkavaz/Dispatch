@@ -104,21 +104,26 @@ public struct Publisher: Sendable {
   }
 
   /// Sets version, sha256 and `depends_on macos` in the tap's cask and commits only that file.
-  /// Returns false when the tap has no cask for the app. Pushing the tap stays manual.
+  /// Returns false when no tap is configured or the tap has no cask for the app. Pushing the tap
+  /// stays manual.
   @discardableResult
   public func bumpCask(version: String, sha256: String, macOS: String) throws -> Bool {
-    let caskPath = path(config.caskPath)
+    guard let caskURL = config.caskPath, let tapDir = config.tapDir else {
+      Console.info("No Homebrew tap configured, skipping the cask update.")
+      return false
+    }
+    let caskPath = path(caskURL)
     guard let data = FileManager.default.contents(atPath: caskPath),
       let text = String(data: data, encoding: .utf8)
     else {
       Console.warn("Cask not found, skipping the cask update: \(caskPath)")
       return false
     }
-    Console.step("Updating Homebrew cask \(config.caskPath.lastPathComponent)")
+    Console.step("Updating Homebrew cask \(caskURL.lastPathComponent)")
     let updated = try CaskEditor.update(text, version: version, sha256: sha256, macOS: macOS)
-    try Data(updated.utf8).write(to: config.caskPath, options: .atomic)
-    let relative = "Casks/\(config.caskPath.lastPathComponent)"
-    let tap = path(config.tapDir)
+    try Data(updated.utf8).write(to: caskURL, options: .atomic)
+    let relative = "Casks/\(caskURL.lastPathComponent)"
+    let tap = path(tapDir)
     try runner.checked("git", ["-C", tap, "add", "--", relative])
     let commit = try runner.run(
       "git", ["-C", tap, "commit", "-m", "feat: \(config.caskToken) \(version)", "--", relative],

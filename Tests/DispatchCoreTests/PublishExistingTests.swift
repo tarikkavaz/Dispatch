@@ -30,7 +30,7 @@ struct PublishExistingTests {
       .write(to: releaseDir.appending(path: "appcast.xml"))
     config = try ResolvedConfig(
       config: AppConfig(app: "Posta", build: .init(kind: .xcodeproj)), repoRoot: tmp.appending(path: "repo"),
-      environment: ["TAP_DIR": tmp.appending(path: "tap").path(percentEncoded: false)])
+      environment: ["TAP_DIR": tmp.appending(path: "tap").path(percentEncoded: false)], user: .fixture)
   }
 
   static func appcast(version: String, signature: String, length: Int) -> String {
@@ -45,7 +45,7 @@ struct PublishExistingTests {
   /// Serves `appcast` until an upload replaces it, and answers the tap check.
   func runner(serving appcast: String?) -> FakeRunner {
     let runner = FakeRunner()
-    let tap = config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false)
+    let tap = config.tapDir!.resolvingSymlinksInPath().path(percentEncoded: false)
     let releaseDir = self.releaseDir
     nonisolated(unsafe) var served: [String: String] = [:]
     if let appcast { served["appcast.xml"] = appcast }
@@ -81,7 +81,7 @@ struct PublishExistingTests {
     let outcome = try PublishExisting(config: config, runner: runner).run(releaseDir: releaseDir)
     #expect(outcome == .init(feedsUploaded: true, caskUpdated: true))
     #expect(rsyncedFiles(runner) == ["Posta-0.4.11.zip", "latest.json", "appcast.xml", "Posta-0.4.11.zip"])
-    #expect(try String(contentsOf: config.caskPath, encoding: .utf8).contains(#"version "0.4.11""#))
+    #expect(try String(contentsOf: config.caskPath!, encoding: .utf8).contains(#"version "0.4.11""#))
   }
 
   @Test func finishesARunThatStoppedAfterTheAppcast() throws {

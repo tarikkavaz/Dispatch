@@ -173,7 +173,7 @@ final class FakeRunner: CommandRunning, @unchecked Sendable {
 struct PreflightTests {
   let tmp: URL
   let config: ResolvedConfig
-  let identity = Defaults.standard().signingIdentity
+  let identity = UserConfig.fixture.signingIdentity
 
   init() throws {
     tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-\(UUID().uuidString)")
@@ -192,14 +192,15 @@ struct PreflightTests {
       app: "Demo",
       build: .init(kind: .script, command: "true", appPath: "build/Demo.app", infoPlist: "Info.plist"))
     config = try ResolvedConfig(
-      config: app, repoRoot: repo, environment: ["TAP_DIR": tap.path(percentEncoded: false)])
+      config: app, repoRoot: repo, environment: ["TAP_DIR": tap.path(percentEncoded: false)],
+      user: .fixture)
   }
 
   func runner() -> FakeRunner {
     let runner = FakeRunner()
     runner.responses["security find-identity"] = CommandResult(status: 0, output: "1) ABC \"\(identity)\"\n")
     runner.responses["git -C"] = CommandResult(
-      status: 0, output: config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false) + "\n")
+      status: 0, output: config.tapDir!.resolvingSymlinksInPath().path(percentEncoded: false) + "\n")
     return runner
   }
 
@@ -251,7 +252,7 @@ struct PreflightTests {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let fake = runner()
     // git prints the /private form of a path that resolvingSymlinksInPath shortens.
-    let resolved = config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false)
+    let resolved = config.tapDir!.resolvingSymlinksInPath().path(percentEncoded: false)
     let gitForm = resolved.hasPrefix("/private") ? resolved : "/private" + resolved
     fake.responses["git -C"] = CommandResult(status: 0, output: gitForm + "\n")
     if FileManager.default.fileExists(atPath: gitForm) {
@@ -264,6 +265,23 @@ struct PreflightTests {
     let result = try Preflight(config: config, runner: runner(), environment: ["SPARKLE_BIN": "/sparkle"])
       .run(upload: true, generateProject: false)
     #expect(result.sandbox == .afterBuild)
+  }
+
+  @Test func noTapSkipsTheTapCheck() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    var noTap = UserConfig.fixture
+    noTap.tapDir = nil
+    let resolved = try ResolvedConfig(
+      config: AppConfig(
+        app: "Demo",
+        build: .init(kind: .script, command: "true", appPath: "build/Demo.app", infoPlist: "Info.plist")),
+      repoRoot: config.repoRoot, user: noTap)
+    #expect(resolved.tapDir == nil && resolved.caskPath == nil)
+    let fake = runner()
+    fake.responses["git -C"] = CommandResult(status: 1)
+    _ = try Preflight(config: resolved, runner: fake, environment: ["SPARKLE_BIN": "/sparkle"])
+      .run(upload: true, generateProject: false)
+    #expect(!fake.calls.contains { $0.first == "git" })
   }
 
   @Test func sparkleBinForScriptBuildsIsSwiftPMArtifacts() {
