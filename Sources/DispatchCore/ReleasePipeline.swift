@@ -157,6 +157,18 @@ public struct ReleasePipeline: Sendable {
 
   // MARK: Steps
 
+  /// With an API key, `xcodebuild` signs in to the developer website with it, so automatic
+  /// signing works on a CI runner that has no Apple account in Xcode.
+  var provisioningArguments: [String] {
+    guard case .apiKey(let key, let keyID, let issuer) = config.notaryAuth else {
+      return ["-allowProvisioningUpdates"]
+    }
+    return [
+      "-allowProvisioningUpdates", "-authenticationKeyPath", key, "-authenticationKeyID", keyID,
+      "-authenticationKeyIssuerID", issuer,
+    ]
+  }
+
   func build(info: VersionInfo, archive: URL, export: URL, appURL: URL) throws {
     switch config.buildKind {
     case .xcodeproj, .xcodegen:
@@ -166,15 +178,15 @@ public struct ReleasePipeline: Sendable {
         [
           "-project", path(config.projectPath!), "-scheme", config.scheme!,
           "-configuration", "Release", "-destination", "generic/platform=macOS",
-          "-archivePath", path(archive), "-allowProvisioningUpdates", "archive",
-        ], in: config.repoRoot, mode: .stream)
+          "-archivePath", path(archive),
+        ] + provisioningArguments + ["archive"], in: config.repoRoot, mode: .stream)
       Console.step("Exporting and signing with Developer ID")
       try runner.checked(
         "xcodebuild",
         [
           "-exportArchive", "-archivePath", path(archive), "-exportPath", path(export),
-          "-exportOptionsPlist", path(config.exportOptionsPath!), "-allowProvisioningUpdates",
-        ], in: config.repoRoot, mode: .stream)
+          "-exportOptionsPlist", path(config.exportOptionsPath!),
+        ] + provisioningArguments, in: config.repoRoot, mode: .stream)
     case .script:
       Console.step("Building \(config.appName) \(info.version) (\(info.buildNumber))")
       try runner.checked(

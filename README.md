@@ -191,6 +191,10 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 - An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
 - The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (which can differ from the app name), or in `.build/artifacts` for a `script` build.
 
+## Releasing from CI
+
+[docs/ci-release.md](docs/ci-release.md) explains an example GitHub Actions workflow ([docs/release-workflow.yml](docs/release-workflow.yml)) that releases an app on a hosted Mac: the certificate in a temporary keychain, an App Store Connect API key for notarization and automatic signing, a Sparkle key file, a deploy key for the upload, and a token for the tap.
+
 ## Develop
 
 ```sh

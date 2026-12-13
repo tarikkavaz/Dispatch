@@ -3,6 +3,8 @@
 ## [Unreleased]
 
 - Notarize with an App Store Connect API key (`notaryKey` in the user config, or `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER`) instead of a Keychain profile, and sign for Sparkle with a key file (`sparkleKeyFile` or `SPARKLE_KEY_FILE`) instead of the login Keychain. `check` verifies both files and that `notarytool` accepts the key.
+- With an API key, `xcodebuild` archive and export sign in with it (`-authenticationKeyPath`), so automatic signing works without an Apple account in Xcode.
+- `docs/ci-release.md` and `docs/release-workflow.yml`: an example GitHub Actions release workflow.
 
 ## [0.2.0] - 2026-12-13
 

@@ -274,6 +274,20 @@ struct PreflightTests {
     }
   }
 
+  @Test func xcodebuildSignsInWithTheAPIKey() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let app = AppConfig(app: "Demo", build: .init(kind: .xcodeproj))
+    let profile = try ResolvedConfig(config: app, repoRoot: config.repoRoot, user: .fixture)
+    #expect(ReleasePipeline(config: profile, runner: FakeRunner()).provisioningArguments == ["-allowProvisioningUpdates"])
+    var user = UserConfig.fixture
+    user.notaryKey = .init(path: "/k.p8", keyID: "K", issuer: "I")
+    let key = try ResolvedConfig(config: app, repoRoot: config.repoRoot, user: user)
+    #expect(ReleasePipeline(config: key, runner: FakeRunner()).provisioningArguments == [
+      "-allowProvisioningUpdates", "-authenticationKeyPath", "/k.p8", "-authenticationKeyID", "K",
+      "-authenticationKeyIssuerID", "I",
+    ])
+  }
+
   @Test func withoutSparkleNoToolsOrKeyAreNeeded() throws {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let app = AppConfig(
