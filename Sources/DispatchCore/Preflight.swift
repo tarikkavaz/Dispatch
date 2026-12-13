@@ -57,20 +57,35 @@ public struct Preflight: Sendable {
       throw PipelineError.identityMissing(config.signingIdentity)
     }
 
+    if case .apiKey(let path, _, _) = config.notaryAuth,
+      !FileManager.default.fileExists(atPath: path)
+    {
+      throw PipelineError.notFound(path)
+    }
     let history = try runner.run(
-      "xcrun",
-      ["notarytool", "history", "--keychain-profile", config.notaryProfile, "--output-format", "json"],
+      "xcrun", ["notarytool", "history"] + config.notaryAuth.arguments + ["--output-format", "json"],
       mode: .silent)
-    guard history.succeeded else { throw PipelineError.notaryProfileInvalid(config.notaryProfile) }
+    guard history.succeeded else {
+      switch config.notaryAuth {
+      case .profile(let name): throw PipelineError.notaryProfileInvalid(name)
+      case .apiKey(_, let keyID, _): throw PipelineError.notaryKeyInvalid(keyID)
+      }
+    }
 
     var sparkleBin: URL?
     if config.appcastURL != nil {
       guard let bin = Self.sparkleBin(config: config, environment: environment),
         runner.isAvailable(bin.appending(path: "sign_update").path(percentEncoded: false))
       else { throw PipelineError.sparkleToolsNotFound }
-      let key = try runner.run(
-        bin.appending(path: "generate_keys").path(percentEncoded: false), ["-p"], mode: .silent)
-      guard key.succeeded else { throw PipelineError.sparkleKeyMissing }
+      if let keyFile = config.sparkleKeyFile {
+        guard FileManager.default.fileExists(atPath: keyFile.path(percentEncoded: false)) else {
+          throw PipelineError.notFound(keyFile.path(percentEncoded: false))
+        }
+      } else {
+        let key = try runner.run(
+          bin.appending(path: "generate_keys").path(percentEncoded: false), ["-p"], mode: .silent)
+        guard key.succeeded else { throw PipelineError.sparkleKeyMissing }
+      }
       sparkleBin = bin
     }
 

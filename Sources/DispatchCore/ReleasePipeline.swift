@@ -282,8 +282,7 @@ public struct ReleasePipeline: Sendable {
     let resultFile = releaseDir.appending(path: "\(label)-result.json")
     let submit = try runner.run(
       "xcrun",
-      [
-        "notarytool", "submit", path(file), "--keychain-profile", config.notaryProfile,
+      ["notarytool", "submit", path(file)] + config.notaryAuth.arguments + [
         "--wait", "--output-format", "json",
       ])
     try Data(submit.output.utf8).write(to: resultFile)
@@ -293,7 +292,7 @@ public struct ReleasePipeline: Sendable {
       if let id = result?.id {
         let log = releaseDir.appending(path: "\(label)-log.json")
         _ = try? runner.run(
-          "xcrun", ["notarytool", "log", id, "--keychain-profile", config.notaryProfile, path(log)],
+          "xcrun", ["notarytool", "log", id] + config.notaryAuth.arguments + [path(log)],
           mode: .stream)
       }
       throw PipelineError.notarizationRejected(path(resultFile))
@@ -320,8 +319,10 @@ public struct ReleasePipeline: Sendable {
       latestURL = url
     }
     guard let sparkleBin else { return (latestURL, nil) }
+    let keyArguments = config.sparkleKeyFile.map { ["--ed-key-file", path($0)] } ?? []
     let signOutput = try runner.checked(
-      sparkleBin.appending(path: "sign_update").path(percentEncoded: false), [path(uploadZip)])
+      sparkleBin.appending(path: "sign_update").path(percentEncoded: false),
+      keyArguments + [path(uploadZip)])
     let appcast = Appcast(
       appName: config.appName, shortVersion: bundle.shortVersion,
       bundleVersion: bundle.bundleVersion, minimumSystemVersion: info.minimumSystemVersion,

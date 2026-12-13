@@ -248,6 +248,7 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case missingPlistKey(String, String)
   case identityMissing(String)
   case notaryProfileInvalid(String)
+  case notaryKeyInvalid(String)
   case sparkleToolsNotFound
   case sparkleKeyMissing
   case dirtyWorktree
@@ -278,6 +279,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .missingBuildSetting(let key): return "Could not determine \(key) from the build settings."
     case .missingPlistKey(let key, let path): return "\(path) has no \(key)."
     case .identityMissing(let identity): return "Signing identity is unavailable: \(identity)"
+    case .notaryKeyInvalid(let keyID):
+      return "notarytool rejected the App Store Connect API key \(keyID). Check the .p8 file, key ID and issuer ID, and that the key has the Developer role."
     case .notaryProfileInvalid(let profile):
       return "Keychain profile '\(profile)' is missing or invalid. Run: dispatch setup-notary <apple-id>"
     case .sparkleToolsNotFound:
