@@ -1,0 +1,7 @@
+{
+  "publicBaseURL" : "https://downloads.example.com",
+  "signingIdentity" : "Developer ID Application: Jane Appleseed (ABCDE12345)",
+  "tapDir" : "~/Code/homebrew-tap",
+  "uploadHost" : "example.com",
+  "uploadRoot" : "downloads"
+}

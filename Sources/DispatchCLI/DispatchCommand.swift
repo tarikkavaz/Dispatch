@@ -9,7 +9,9 @@ struct DispatchCommand: ParsableCommand {
     abstract: "Archive, sign, notarize, staple, package and publish a Mac app.",
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
     version: "0.1.0",
-    subcommands: [Init.self, Check.self, SetupNotary.self, Release.self, Publish.self]
+    subcommands: [
+      Setup.self, Init.self, Check.self, SetupNotary.self, Release.self, Publish.self,
+    ]
   )
 }
 
@@ -31,16 +33,124 @@ struct RepoOptions: ParsableArguments {
       guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
         throw ConfigError.notFound(url.path(percentEncoded: false))
       }
-      config = try AppConfig.decode(data)
+      config = try ConfigError.in(url.path(percentEncoded: false)) { try AppConfig.decode(data) }
     } else {
       config = try AppConfig.load(repoRoot: root)
     }
+    let environment = ProcessInfo.processInfo.environment
     return try ResolvedConfig(
-      config: config, repoRoot: root, environment: ProcessInfo.processInfo.environment)
+      config: config, repoRoot: root, environment: environment,
+      user: try UserConfig.load(environment: environment))
   }
 }
 
 extension DispatchCommand {
+  struct Setup: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Write the user config: signing identity, upload server and Homebrew tap.",
+      discussion: """
+        The file is ~/.config/dispatch/config.json, or the path in DISPATCH_CONFIG. Every value \
+        not given as an option is asked for; an existing config supplies the suggestions.
+        """)
+
+    @Option(help: "Developer ID Application identity. Default: the one in the Keychain.")
+    var signingIdentity: String?
+    @Option(help: "SSH host or ~/.ssh/config alias that rsync uploads to.")
+    var uploadHost: String?
+    @Option(help: "Folder on the upload host that holds one folder per app.")
+    var uploadRoot: String?
+    @Option(help: "Public address of that folder, such as https://downloads.example.com.")
+    var publicBaseURL: String?
+    @Option(help: "Homebrew tap checkout whose casks releases bump. Pass \"\" for none.")
+    var tapDir: String?
+    @Flag(help: "Overwrite an existing user config.")
+    var force = false
+    @Flag(help: "Print the config instead of writing it.")
+    var print = false
+
+    func run() throws {
+      let url = UserConfig.url(environment: ProcessInfo.processInfo.environment)
+      let path = url.path(percentEncoded: false)
+      let exists = FileManager.default.fileExists(atPath: path)
+      if exists && !force && !self.print {
+        throw ValidationError("\(path) already exists. Pass --force to replace it.")
+      }
+      let current = exists ? try? UserConfig.load() : nil
+
+      let identities = try SystemCommandRunner().checked(
+        "security", ["find-identity", "-v", "-p", "codesigning"])
+      let identity = try signingIdentity
+        ?? Self.pickIdentity(
+          UserConfig.developerIDs(inFindIdentityOutput: identities), current: current?.signingIdentity)
+      let host = try uploadHost ?? Self.ask("SSH host or alias to upload to", suggestion: current?.uploadHost)
+      let root = try uploadRoot
+        ?? Self.ask("Folder on \(host) that holds one folder per app", suggestion: current?.uploadRoot)
+      let base = try publicBaseURL
+        ?? Self.ask("Public address of that folder", suggestion: current?.publicBaseURL)
+      let tap = try tapDir
+        ?? Self.ask(
+          "Homebrew tap checkout (empty for none)", suggestion: current?.tapDir, allowEmpty: true)
+
+      let config = UserConfig(
+        signingIdentity: identity, uploadHost: host, uploadRoot: root, publicBaseURL: base,
+        tapDir: tap.isEmpty ? nil : Self.homeRelative(tap))
+      _ = try config.resolvedTeamID()
+      let data = try config.encoded()
+      if self.print {
+        FileHandle.standardOutput.write(data)
+        return
+      }
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try data.write(to: url, options: .atomic)
+      Swift.print("Wrote \(path).")
+      Swift.print("Next: run `dispatch check` in an app repository.")
+    }
+
+    static func pickIdentity(_ found: [String], current: String?) throws -> String {
+      if let current, found.contains(current) || found.isEmpty {
+        return try ask("Signing identity", suggestion: current)
+      }
+      switch found.count {
+      case 0:
+        Swift.print("No Developer ID Application identity found in the Keychain.")
+        return try ask("Signing identity", suggestion: nil)
+      case 1:
+        return try ask("Signing identity", suggestion: found[0])
+      default:
+        for (index, name) in found.enumerated() { Swift.print("  \(index + 1)) \(name)") }
+        let answer = try ask("Signing identity, by number", suggestion: "1")
+        guard let number = Int(answer), found.indices.contains(number - 1) else {
+          throw ValidationError("No identity number \(answer).")
+        }
+        return found[number - 1]
+      }
+    }
+
+    /// Asks on standard input. An empty answer, or no input at all, takes the suggestion.
+    static func ask(_ prompt: String, suggestion: String?, allowEmpty: Bool = false) throws -> String {
+      let hint = suggestion.map { " [\($0)]" } ?? ""
+      Swift.print("\(prompt)\(hint): ", terminator: "")
+      guard let line = readLine() else {
+        Swift.print("")
+        if let suggestion { return suggestion }
+        if allowEmpty { return "" }
+        throw ValidationError("No answer for \"\(prompt)\". Pass it as an option instead.")
+      }
+      let answer = line.trimmingCharacters(in: .whitespaces)
+      if !answer.isEmpty { return answer }
+      if let suggestion { return suggestion }
+      if allowEmpty { return "" }
+      return try ask(prompt, suggestion: suggestion, allowEmpty: allowEmpty)
+    }
+
+    /// Writes a path under the home folder as `~/...`, so the file is the same on other Macs.
+    static func homeRelative(_ path: String) -> String {
+      let home = NSHomeDirectory()
+      return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
+  }
+
   struct Check: ParsableCommand {
     static let configuration = CommandConfiguration(
       abstract: "Check the release prerequisites without building.")
@@ -67,7 +177,7 @@ extension DispatchCommand {
       print("Upload target: \(config.uploadTarget)")
       print("Appcast: \(config.appcastURL)")
       if let feed = config.feedURL { print("latest.json: \(feed)") }
-      print("Cask: \(config.caskPath.path(percentEncoded: false))")
+      print("Cask: \(config.caskPath?.path(percentEncoded: false) ?? "none (no tap in the user config)")")
       print("DMG: \(config.makeDMG ? "yes" : "no")")
     }
   }
@@ -167,7 +277,7 @@ extension DispatchCommand {
         .standardizedFileURL
       let result = try Initializer.detect(repoRoot: root)
       // Resolving catches a config Dispatch could not use before it is written.
-      _ = try ResolvedConfig(config: result.config, repoRoot: root)
+      _ = try ResolvedConfig(config: result.config, repoRoot: root, user: try UserConfig.load())
       let data = try Initializer.encode(result.config)
 
       let runner = SystemCommandRunner()

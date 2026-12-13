@@ -1,43 +1,6 @@
 import Foundation
 
-/// Values shared by every app. They match what the release scripts hard-coded.
-public struct Defaults: Equatable, Sendable {
-  public var teamID: String
-  public var signingIdentity: String
-  /// The SSH host or `~/.ssh/config` alias rsync uploads to.
-  public var uploadHost: String
-  /// Folder on the server that holds one folder per app.
-  public var uploadRoot: String
-  /// Public address of `uploadRoot`.
-  public var publicBaseURL: String
-  public var tapDir: String
-
-  public init(
-    teamID: String, signingIdentity: String, uploadHost: String, uploadRoot: String,
-    publicBaseURL: String, tapDir: String
-  ) {
-    self.teamID = teamID
-    self.signingIdentity = signingIdentity
-    self.uploadHost = uploadHost
-    self.uploadRoot = uploadRoot
-    self.publicBaseURL = publicBaseURL
-    self.tapDir = tapDir
-  }
-
-  public static func standard(home: String = NSHomeDirectory()) -> Defaults {
-    let teamID = "ABCDE12345"
-    return Defaults(
-      teamID: teamID,
-      signingIdentity: "Developer ID Application: Jane Appleseed (\(teamID))",
-      uploadHost: "example.com",
-      uploadRoot: "casks",
-      publicBaseURL: "https://casks.example.com",
-      tapDir: home + "/homebrew-tap"
-    )
-  }
-}
-
-/// `dispatch.json` with every default filled in and absolute paths. Environment variables with the
+/// `dispatch.json` and the user config, with every default filled in and absolute paths. Environment variables with the
 /// names the release scripts used still override the matching values.
 public struct ResolvedConfig: Equatable, Sendable {
   public var repoRoot: URL
@@ -66,17 +29,17 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var makeDMG: Bool
   public var requireSandbox: Bool
   public var testCommand: String?
-  public var tapDir: URL
+  /// Nil when neither the user config nor `TAP_DIR` names a tap: releases leave Homebrew alone.
+  public var tapDir: URL?
   public var caskToken: String
-  public var caskPath: URL
+  public var caskPath: URL?
 
   public static let environmentKeys = [
     "NOTARY_PROFILE", "UPLOAD_TARGET", "FEED_URL", "APPCAST_URL", "DOWNLOAD_URL_PREFIX", "TAP_DIR",
   ]
 
   public init(
-    config: AppConfig, repoRoot: URL, environment: [String: String] = [:],
-    defaults: Defaults = .standard()
+    config: AppConfig, repoRoot: URL, environment: [String: String] = [:], user: UserConfig
   ) throws {
     let app = config.app.trimmingCharacters(in: .whitespaces)
     guard !app.isEmpty else { throw ConfigError.emptyAppName }
@@ -115,13 +78,16 @@ public struct ResolvedConfig: Equatable, Sendable {
       infoPlistPath = path(infoPlist)
     }
 
-    teamID = defaults.teamID
-    signingIdentity = defaults.signingIdentity
+    teamID = try user.resolvedTeamID()
+    signingIdentity = user.signingIdentity
     notaryProfile = env("NOTARY_PROFILE") ?? config.notaryProfile ?? "\(app)-notary"
 
     let folder = config.feedFolder ?? app.lowercased()
-    let publicFolder = "\(defaults.publicBaseURL)/\(folder)/"
-    uploadTarget = env("UPLOAD_TARGET") ?? "\(defaults.uploadHost):\(defaults.uploadRoot)/\(folder)/"
+    let base = user.publicBaseURL.trimmingSuffix("/")
+    let root = user.uploadRoot.trimmingSuffix("/")
+    let publicFolder = "\(base)/\(folder)/"
+    uploadTarget =
+      env("UPLOAD_TARGET") ?? "\(user.uploadHost):\(root.isEmpty ? "" : root + "/")\(folder)/"
     downloadURLPrefix = env("DOWNLOAD_URL_PREFIX") ?? publicFolder
     feedURL = (config.latestJSON ?? true) ? (env("FEED_URL") ?? publicFolder + "latest.json") : nil
     appcastURL = env("APPCAST_URL") ?? publicFolder + "appcast.xml"
@@ -131,9 +97,9 @@ public struct ResolvedConfig: Equatable, Sendable {
     makeDMG = config.dmg ?? true
     requireSandbox = config.sandbox ?? true
     testCommand = config.test.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
-    let tap = env("TAP_DIR") ?? defaults.tapDir
-    tapDir = URL(filePath: tap, relativeTo: repoRoot).standardizedFileURL
+    let tap = env("TAP_DIR") ?? user.tapDir.flatMap { $0.isEmpty ? nil : $0 }
+    tapDir = tap.map { URL(filePath: $0, relativeTo: repoRoot).standardizedFileURL }
     caskToken = config.cask ?? app.lowercased()
-    caskPath = tapDir.appending(path: "Casks/\(caskToken).rb")
+    caskPath = tapDir?.appending(path: "Casks/\(caskToken).rb")
   }
 }

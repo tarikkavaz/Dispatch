@@ -127,7 +127,8 @@ public struct Preflight: Sendable {
   /// The tap must be the top level of its own Git repository, so a mistyped path or an enclosing
   /// repository is never mistaken for it.
   public func checkTap() throws {
-    let tap = config.tapDir.resolvingSymlinksInPath().path(percentEncoded: false)
+    guard let tapDir = config.tapDir else { return }
+    let tap = tapDir.resolvingSymlinksInPath().path(percentEncoded: false)
       .trimmingSuffix("/")
     var isDirectory: ObjCBool = false
     guard FileManager.default.fileExists(atPath: tap, isDirectory: &isDirectory),

@@ -1,23 +1,36 @@
 # Dispatch
 
-One release CLI for our Mac apps: archive, sign, notarize, staple, ZIP and DMG, Sparkle appcast, upload to casks.example.com and the Homebrew cask bump. It replaces the `scripts/release.sh` copy in every app repo.
-
-Status: `check`, `setup-notary` and `release` work: build, verify, notarize, staple, ZIP, `latest.json`, appcast, signed and notarized DMG, upload with read-back, cask bump. No app has published through Dispatch yet, so apps still use their own `scripts/release.sh`.
+One release CLI for Mac apps distributed outside the App Store: archive, sign, notarize, staple, ZIP and DMG, Sparkle appcast, upload over rsync to your own server, and an optional Homebrew cask bump.
 
 ## Install
 
-Build from source and link the binary into `~/.local/bin`:
-
 ```sh
-swift build -c release
-ln -sf "$PWD/.build/release/dispatch" ~/.local/bin/dispatch
+sh scripts/install.sh
 ```
+
+It builds a release binary, links it to `~/.local/bin/dispatch` (`BIN_DIR` changes the folder) and runs `dispatch setup` when there is no user config yet. Run it again after a pull to rebuild.
+
+## User config
+
+Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPATCH_CONFIG` sets another path), never in an app repository. `dispatch setup` writes it: it finds the Developer ID Application identity in the Keychain and asks for the rest. `dispatch setup --force` changes it, `--print` only shows it. See [`config.example.json`](config.example.json).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `signingIdentity` | required | `Developer ID Application: Name (TEAMID)` |
+| `teamID` | from the identity | Team for `notarytool` |
+| `uploadHost` | required | SSH host or `~/.ssh/config` alias rsync uploads to |
+| `uploadRoot` | required | Folder on that host with one folder per app |
+| `publicBaseURL` | required | Public address of `uploadRoot` |
+| `tapDir` | none | Homebrew tap checkout; without it releases leave Homebrew alone. `~` is expanded |
+
+Unknown keys are an error. Without the file, every command except `setup` stops and points to `dispatch setup`.
 
 ## Use
 
 Run from the root of an app repository that holds a `dispatch.json`:
 
 ```sh
+dispatch setup                       # once per Mac: the user config
 dispatch init                        # write dispatch.json (--print to preview)
 dispatch check                       # prerequisites, builds nothing
 dispatch setup-notary <apple-id>     # once per app and Mac
@@ -53,7 +66,7 @@ Only `app` and `build.kind` are required. Unknown keys are an error.
 | `build.appPath` | none | `script`: the built `.app` |
 | `build.infoPlist` | none | `script`: `Info.plist` holding the version |
 | `cask` | app name, lower case | Cask token in the tap |
-| `feedFolder` | app name, lower case | Folder on casks.example.com |
+| `feedFolder` | app name, lower case | Folder under `uploadRoot` and `publicBaseURL` |
 | `notaryProfile` | `<app>-notary` | Keychain profile for `notarytool` |
 | `changelog` | `CHANGELOG.md` | Must have a `## [<version>]` section with bullets |
 | `dmg` | `true` | Also build a signed, notarized DMG |
@@ -83,7 +96,7 @@ These environment variables override the matching values, as they did in the rel
 
 ## Notes
 
-- Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back), `<App>-latest.zip` (a failure only warns), then the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
+- Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back), `<App>-latest.zip` (a failure only warns), then, when a tap is configured, the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
 - A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.

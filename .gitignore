@@ -3,3 +3,5 @@
 /.swiftpm/
 *.xcuserdata
 DerivedData/
+# The user config lives in ~/.config/dispatch/; a copy here must never be committed.
+/config.json

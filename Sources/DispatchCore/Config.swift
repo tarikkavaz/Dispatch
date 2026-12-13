@@ -46,7 +46,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
   public var build: Build
   /// Homebrew cask token. Default: the app name in lower case.
   public var cask: String?
-  /// Folder on casks.example.com. Default: the app name in lower case.
+  /// Folder under the user config's `uploadRoot` and `publicBaseURL`. Default: the app name in
+  /// lower case.
   public var feedFolder: String?
   /// Default: `<app>-notary`.
   public var notaryProfile: String?
@@ -93,6 +94,23 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// Decodes `dispatch.json`. Unknown keys are an error, because Codable would otherwise ignore a
   /// misspelt key and silently fall back to a default.
   public static func decode(_ data: Data) throws -> AppConfig {
+    try StrictJSON.decode(data, allowed: topLevelKeys, nested: ["build": buildKeys])
+  }
+
+  public static func load(repoRoot: URL) throws -> AppConfig {
+    let url = repoRoot.appending(path: fileName)
+    guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
+      throw ConfigError.notFound(url.path(percentEncoded: false))
+    }
+    return try ConfigError.in(url.path(percentEncoded: false)) { try decode(data) }
+  }
+}
+
+/// JSON decoding that rejects unknown keys and names the key path of every error.
+enum StrictJSON {
+  static func decode<T: Decodable>(
+    _ data: Data, allowed: Set<String>, nested: [String: Set<String>] = [:]
+  ) throws -> T {
     let object: Any
     do {
       object = try JSONSerialization.jsonObject(with: data)
@@ -100,12 +118,12 @@ public struct AppConfig: Codable, Equatable, Sendable {
       throw ConfigError.invalidJSON(error.localizedDescription)
     }
     guard let root = object as? [String: Any] else { throw ConfigError.notAnObject }
-    try checkKeys(root, allowed: topLevelKeys, at: "")
-    if let build = root["build"] as? [String: Any] {
-      try checkKeys(build, allowed: buildKeys, at: "build.")
+    try checkKeys(root, allowed: allowed, at: "")
+    for (key, keys) in nested {
+      if let child = root[key] as? [String: Any] { try checkKeys(child, allowed: keys, at: key + ".") }
     }
     do {
-      return try JSONDecoder().decode(AppConfig.self, from: data)
+      return try JSONDecoder().decode(T.self, from: data)
     } catch let DecodingError.keyNotFound(key, context) {
       let path = (context.codingPath + [key]).map(\.stringValue).joined(separator: ".")
       throw ConfigError.missingKey(path)
@@ -118,14 +136,6 @@ public struct AppConfig: Codable, Equatable, Sendable {
     }
   }
 
-  public static func load(repoRoot: URL) throws -> AppConfig {
-    let url = repoRoot.appending(path: fileName)
-    guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
-      throw ConfigError.notFound(url.path(percentEncoded: false))
-    }
-    return try decode(data)
-  }
-
   private static func checkKeys(_ dict: [String: Any], allowed: Set<String>, at prefix: String)
     throws
   {
@@ -134,7 +144,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
   }
 }
 
-public enum ConfigError: Error, Equatable, CustomStringConvertible {
+public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
   case notFound(String)
   case invalidJSON(String)
   case notAnObject
@@ -143,17 +153,32 @@ public enum ConfigError: Error, Equatable, CustomStringConvertible {
   case invalidValue(String, String)
   case emptyAppName
   case scriptBuildNeeds(String)
+  /// No user config at the path. `dispatch setup` writes one.
+  case userConfigMissing(String)
+  case noTeamID(String)
+  /// An error in the file at the path.
+  case inFile(String, ConfigError)
+
+  /// Runs `body` and names `path` in any `ConfigError` it throws.
+  public static func `in`<T>(_ path: String, _ body: () throws -> T) throws -> T {
+    do { return try body() } catch let error as ConfigError { throw ConfigError.inFile(path, error) }
+  }
 
   public var description: String {
     switch self {
     case .notFound(let path): "No \(AppConfig.fileName) at \(path). Run `dispatch init` first."
-    case .invalidJSON(let reason): "\(AppConfig.fileName) is not valid JSON: \(reason)"
-    case .notAnObject: "\(AppConfig.fileName) must hold a JSON object."
-    case .unknownKey(let key): "Unknown key in \(AppConfig.fileName): \(key)"
-    case .missingKey(let key): "Missing key in \(AppConfig.fileName): \(key)"
+    case .invalidJSON(let reason): "Not valid JSON: \(reason)"
+    case .notAnObject: "The file must hold a JSON object."
+    case .unknownKey(let key): "Unknown key: \(key)"
+    case .missingKey(let key): "Missing key: \(key)"
     case .invalidValue(let key, let reason): "Invalid value for \(key): \(reason)"
     case .emptyAppName: "`app` in \(AppConfig.fileName) is empty."
     case .scriptBuildNeeds(let key): "A `script` build needs build.\(key) in \(AppConfig.fileName)."
+    case .userConfigMissing(let path):
+      "No user config at \(path). Run `dispatch setup` to write it (DISPATCH_CONFIG sets another path)."
+    case .noTeamID(let identity):
+      "Cannot read a team ID from \"\(identity)\". Set teamID in the user config."
+    case .inFile(let path, let error): "\(path): \(error.description)"
     }
   }
 }

@@ -25,7 +25,7 @@ struct PublisherTests {
     try Data("<rss/>".utf8).write(to: tmp.appending(path: "appcast.xml"))
     config = try ResolvedConfig(
       config: AppConfig(app: "Posta", build: .init(kind: .xcodeproj)), repoRoot: tmp,
-      environment: ["TAP_DIR": tmp.appending(path: "tap").path(percentEncoded: false)])
+      environment: ["TAP_DIR": tmp.appending(path: "tap").path(percentEncoded: false)], user: .fixture)
   }
 
   static func appcast(short: String, bundle: String) -> String {
@@ -125,7 +125,7 @@ struct PublisherTests {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let runner = FakeRunner()
     #expect(try Publisher(config: config, runner: runner).bumpCask(version: "0.4.10", sha256: sha, macOS: ":sequoia"))
-    let cask = try String(contentsOf: config.caskPath, encoding: .utf8)
+    let cask = try String(contentsOf: config.caskPath!, encoding: .utf8)
     #expect(cask.contains(#"version "0.4.10""#))
     #expect(cask.contains("sha256 \"\(sha)\""))
     #expect(cask.contains("depends_on macos: :sequoia"))
@@ -135,7 +135,7 @@ struct PublisherTests {
 
   @Test func missingCaskIsSkipped() throws {
     defer { try? FileManager.default.removeItem(at: tmp) }
-    try FileManager.default.removeItem(at: config.caskPath)
+    try FileManager.default.removeItem(at: config.caskPath!)
     let runner = FakeRunner()
     #expect(try !Publisher(config: config, runner: runner).bumpCask(version: "1", sha256: sha, macOS: ":sonoma"))
     #expect(runner.calls.isEmpty)
@@ -153,7 +153,7 @@ struct DMGTests {
     let app = tmp.appending(path: "export/Posta.app")
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     let config = try ResolvedConfig(
-      config: AppConfig(app: "Posta", build: .init(kind: .xcodeproj)), repoRoot: tmp)
+      config: AppConfig(app: "Posta", build: .init(kind: .xcodeproj)), repoRoot: tmp, user: .fixture)
     return (tmp, app, config)
   }
 
