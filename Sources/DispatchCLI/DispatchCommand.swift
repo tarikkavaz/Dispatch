@@ -8,7 +8,7 @@ struct DispatchCommand: ParsableCommand {
     commandName: "dispatch",
     abstract: "Archive, sign, notarize, staple, package and publish a Mac app.",
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
-    version: "0.1.0",
+    version: DispatchVersion.current,
     subcommands: [
       Setup.self, Init.self, Check.self, SetupNotary.self, Release.self, Publish.self,
     ]
