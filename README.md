@@ -71,7 +71,7 @@ Unknown keys are an error. Without the file, every command except `setup` stops 
 - A Developer ID Application certificate in the Keychain, and a `notarytool` profile per app (`dispatch setup-notary`).
 - Usually [Sparkle](https://sparkle-project.org) in the app, with the EdDSA private key in the login Keychain. Dispatch signs the ZIP with Sparkle's `sign_update` and writes the appcast. An app without Sparkle sets `"sparkle": false`.
 - A server you can reach with rsync over SSH, whose upload folder is served over HTTPS at `publicBaseURL`. Each app gets its own folder with the ZIP, DMG, `appcast.xml` and `latest.json`.
-- Optional: a Homebrew tap checkout whose `Casks/<cask>.rb` already exists. Dispatch only bumps a cask, it does not create one.
+- Optional: a Homebrew tap checkout. `dispatch cask --desc "..."` writes a new `Casks/<cask>.rb` from the project's settings (bundle ID for the zap paths, minimum macOS, `auto_updates` for Sparkle apps); each release then bumps it.
 - A `CHANGELOG.md` with a `## [<version>]` section of bullets for every release. Sparkle shows the section; its first bullet is the note in `latest.json`.
 
 ## Use
@@ -84,6 +84,7 @@ dispatch init                        # write dispatch.json (--print to preview)
 dispatch bump [major|minor|patch]    # raise version and build, add the changelog heading
 dispatch check                       # prerequisites, builds nothing
 dispatch setup-notary <apple-id>     # once per app and Mac
+dispatch cask --desc "..."           # once per app: a new cask in the tap (--print to preview)
 dispatch release                     # the full pipeline
 dispatch release --no-upload         # build and package only
 dispatch release --resume            # continue at notarization

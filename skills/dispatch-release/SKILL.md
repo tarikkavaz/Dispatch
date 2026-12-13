@@ -46,4 +46,4 @@ Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in 
 1. `dispatch init` in the repository root writes `dispatch.json` (`--print` to preview) and lists what is missing.
 2. Add `scripts/ExportOptions.plist` (Developer ID export, see the Dispatch README) for Xcode builds, `build/` to `.gitignore`, and a `CHANGELOG.md`.
 3. `dispatch setup-notary <apple-id>` once per app and Mac, then `dispatch check`.
-4. For Homebrew, the cask `Casks/<cask>.rb` must already exist in the tap; Dispatch only bumps it.
+4. For Homebrew, create the cask once with `dispatch cask --desc "<one line>"` (`--print` to preview), review its zap paths and run `brew style` on it. The first `dispatch release` fills in version and sha256 and commits it.
