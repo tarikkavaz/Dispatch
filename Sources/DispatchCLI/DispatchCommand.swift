@@ -10,7 +10,8 @@ struct DispatchCommand: ParsableCommand {
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
     version: DispatchVersion.current,
     subcommands: [
-      Setup.self, Init.self, Check.self, SetupNotary.self, Bump.self, Release.self, Publish.self,
+      Setup.self, Init.self, Check.self, SetupNotary.self, Cask.self, Bump.self, Release.self,
+      Publish.self,
     ]
   )
 }
@@ -261,6 +262,37 @@ extension DispatchCommand {
         for file in result.otherMentions { print("  \(file)") }
       }
       print("Next: write the bullets under ## [\(result.version)] in CHANGELOG.md, commit, then `dispatch release`.")
+    }
+  }
+
+  struct Cask: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Write a new Homebrew cask for the app into the tap.",
+      discussion: """
+        For an app the tap has no cask for yet. Version and sha256 are placeholders: the first \
+        `dispatch release` fills them in and commits the file. Review the zap paths first.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Option(help: "One-line description of the app, for `desc`.")
+    var desc: String
+    @Option(help: "The app's web page. Default: its download folder.")
+    var homepage: String?
+    @Flag(help: "Print the cask instead of writing it.")
+    var print = false
+    @Flag(help: "Replace an existing cask.")
+    var force = false
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      let creator = CaskCreator(config: config)
+      let template = try creator.template(description: desc, homepage: homepage)
+      if self.print {
+        Swift.print(template.render(), terminator: "")
+        return
+      }
+      let path = try creator.write(template, force: force).path(percentEncoded: false)
+      Swift.print("Wrote \(path). Check it with `brew style`, then the next `dispatch release` fills in version and sha256 and commits it.")
     }
   }
 

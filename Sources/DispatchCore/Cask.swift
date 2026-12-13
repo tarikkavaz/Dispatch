@@ -41,12 +41,18 @@ public enum CaskError: Error, Equatable, CustomStringConvertible {
   case badSHA256(String)
   case badVersion(String)
   case missingLine(String)
+  case noTap
+  case exists(String)
+  case noBundleID
 
   public var description: String {
     switch self {
     case .badSHA256(let value): "Not a lower-case SHA-256: \(value)"
     case .badVersion(let value): "Not a usable cask version: \(value)"
     case .missingLine(let key): "The cask has no `\(key)` line. It was left unchanged."
+    case .noTap: "No Homebrew tap in the user config. Set tapDir with `dispatch setup --force`, or use --print."
+    case .exists(let path): "\(path) already exists. Pass --force to replace it."
+    case .noBundleID: "Could not read the app's bundle identifier from the build settings or Info.plist."
     }
   }
 }
