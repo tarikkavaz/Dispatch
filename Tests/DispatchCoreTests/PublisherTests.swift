@@ -263,6 +263,50 @@ struct GitHubReleaseTests {
   }
 }
 
+struct StyledDMGTests {
+  @Test func stagesBackgroundAndLayout() throws {
+    let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-style-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let fm = FileManager.default
+    try fm.createDirectory(at: tmp.appending(path: "dmg"), withIntermediateDirectories: true)
+    try Data("png".utf8).write(to: tmp.appending(path: "dmg/bg.png"))
+    try Data("store".utf8).write(to: tmp.appending(path: "dmg/DS_Store"))
+    let app = tmp.appending(path: "Built.app")
+    try fm.createDirectory(at: app, withIntermediateDirectories: true)
+    let config = try ResolvedConfig(
+      config: AppConfig(
+        app: "Demo", build: .init(kind: .xcodeproj), dmgBackground: "dmg/bg.png", dmgLayout: "dmg/DS_Store"),
+      repoRoot: tmp, user: .fixture)
+    let staging = tmp.appending(path: "staging")
+    let runner = FakeRunner()
+    try ReleasePipeline.stageDMG(app: app, into: staging, config: config, runner: runner)
+    #expect(fm.fileExists(atPath: staging.appending(path: ".background/background.png").path(percentEncoded: false)))
+    #expect(try fm.destinationOfSymbolicLink(atPath: staging.appending(path: "Applications").path(percentEncoded: false)) == "/Applications")
+    // The app is staged under the app's name, which the layout's icon positions refer to.
+    #expect(runner.calls.first?.last == staging.appending(path: "Demo.app").path(percentEncoded: false))
+
+    // With a layout: writable image, the .DS_Store copied onto the mounted volume, eject, convert.
+    let image = FakeRunner()
+    let dmg = tmp.appending(path: "Demo-1.0.dmg")
+    try ReleasePipeline.createImage(staging: staging, dmg: dmg, config: config, runner: image)
+    #expect(image.calls.map { Array($0.prefix(2)) } == [
+      ["diskutil", "image"], ["diskutil", "image"], ["ditto", tmp.appending(path: "dmg/DS_Store").path(percentEncoded: false)],
+      ["diskutil", "eject"], ["diskutil", "image"],
+    ])
+    #expect(image.calls[1].contains("attach"))
+    #expect(image.calls.first?.contains("UDRW") == true)
+    #expect(image.calls.last?.contains("UDZO") == true && image.calls.last?.last == dmg.path(percentEncoded: false))
+    #expect(image.calls[2].last?.hasSuffix("mount/.DS_Store") == true)
+
+    let missing = try ResolvedConfig(
+      config: AppConfig(app: "Demo", build: .init(kind: .xcodeproj), dmgBackground: "dmg/none.png"),
+      repoRoot: tmp, user: .fixture)
+    #expect(throws: PipelineError.self) {
+      try ReleasePipeline.stageDMG(app: app, into: tmp.appending(path: "s2"), config: missing, runner: FakeRunner())
+    }
+  }
+}
+
 struct DMGTests {
   func setUp() throws -> (tmp: URL, app: URL, config: ResolvedConfig) {
     let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-dmg-\(UUID().uuidString)")

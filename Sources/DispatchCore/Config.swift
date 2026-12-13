@@ -69,14 +69,21 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// `owner/repo`: publish to that repository's GitHub Releases instead of the rsync server.
   /// Default: none.
   public var github: String?
+  /// DMG window background image, copied to `.background/` in the DMG. Default: none.
+  public var dmgBackground: String?
+  /// The DMG window's Finder layout (`.DS_Store`), captured once with `dispatch dmg-layout`.
+  /// Default: none, a plain window.
+  public var dmgLayout: String?
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
     latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil, sparkle: Bool? = nil,
-    github: String? = nil
+    github: String? = nil, dmgBackground: String? = nil, dmgLayout: String? = nil
   ) {
     self.github = github
+    self.dmgBackground = dmgBackground
+    self.dmgLayout = dmgLayout
     self.test = test
     self.sandbox = sandbox
     self.sparkle = sparkle
@@ -98,7 +105,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   static let topLevelKeys: Set<String> = [
     "$schema", "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
-    "sandbox", "sparkle", "github",
+    "sandbox", "sparkle", "github", "dmgBackground", "dmgLayout",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",

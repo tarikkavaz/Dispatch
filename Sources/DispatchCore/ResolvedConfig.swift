@@ -60,6 +60,8 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var latestDMGName: String
 
   public var makeDMG: Bool
+  public var dmgBackgroundPath: URL?
+  public var dmgLayoutPath: URL?
   public var requireSandbox: Bool
   public var testCommand: String?
   /// Nil when neither the user config nor `TAP_DIR` names a tap: releases leave Homebrew alone.
@@ -154,6 +156,8 @@ public struct ResolvedConfig: Equatable, Sendable {
     latestDMGName = "\(app)-latest.dmg"
 
     makeDMG = config.dmg ?? true
+    dmgBackgroundPath = config.dmgBackground.map(path)
+    dmgLayoutPath = config.dmgLayout.map(path)
     requireSandbox = config.sandbox ?? true
     testCommand = config.test.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
     let tap = env("TAP_DIR") ?? user.tapDir.flatMap { $0.isEmpty ? nil : $0 }
