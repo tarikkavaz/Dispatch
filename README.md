@@ -12,7 +12,7 @@ Both ways need Xcode or the command-line tools, and both run `dispatch setup` wh
 curl -fsSL https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/scripts/bootstrap.sh | sh
 ```
 
-It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary and installs it as `~/.local/bin/dispatch`. Run the same command again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or a release tag (`curl ... | DISPATCH_REF=v0.1.0 sh`), `BIN_DIR` and `DISPATCH_HOME` change the folders.
+It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary and installs it as `~/.local/bin/dispatch`. Run the same command again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or a release tag (`curl ... | DISPATCH_REF=v0.2.0 sh`), `BIN_DIR` and `DISPATCH_HOME` change the folders.
 
 ### Homebrew
 
