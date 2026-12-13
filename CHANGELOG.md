@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- GitHub Releases as an upload target: `"github": "owner/repo"` in `dispatch.json`. Dispatch fills a draft release `v<version>` with the ZIP, DMG, feeds and `-latest` copies, publishes it, and reads the feeds back from `releases/latest/download`. The user config's server keys are now optional.
+- `dispatch setup --force` keeps `teamID`, `notaryKey` and `sparkleKeyFile`, which it does not ask for.
+
 ## [0.3.0] - 2026-12-13
 
 - Notarize with an App Store Connect API key (`notaryKey` in the user config, or `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER`) instead of a Keychain profile, and sign for Sparkle with a key file (`sparkleKeyFile` or `SPARKLE_KEY_FILE`) instead of the login Keychain. `check` verifies both files and that `notarytool` accepts the key.

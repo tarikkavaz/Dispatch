@@ -40,7 +40,7 @@ public struct Preflight: Sendable {
     case .xcodegen: tools += ["xcodebuild", "xcodegen"]
     case .script: break
     }
-    if upload { tools += ["curl", "rsync"] }
+    if upload { tools += config.githubRepo == nil ? ["curl", "rsync"] : ["curl", "gh"] }
     if config.makeDMG { tools.append("diskutil") }
     return tools
   }
@@ -50,6 +50,10 @@ public struct Preflight: Sendable {
   public func run(upload: Bool, generateProject: Bool) throws -> Result {
     for tool in requiredTools(upload: upload) where !runner.isAvailable(tool) {
       throw PipelineError.toolMissing(tool)
+    }
+    if upload, let repo = config.githubRepo {
+      let view = try runner.run("gh", ["repo", "view", repo, "--json", "name"], mode: .silent)
+      guard view.succeeded else { throw PipelineError.githubUnavailable(repo) }
     }
 
     let identities = try runner.checked("security", ["find-identity", "-v", "-p", "codesigning"])

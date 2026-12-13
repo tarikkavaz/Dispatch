@@ -124,7 +124,7 @@ struct FeedTests {
 struct CaskTemplateTests {
   @Test func rendersACaskThatTheEditorCanUpdate() throws {
     let template = CaskTemplate(
-      token: "demo", appName: "Demo", version: "1.0.0", downloadURLPrefix: "https://dl.example.com/demo/",
+      token: "demo", appName: "Demo", version: "1.0.0", urlTemplate: "https://dl.example.com/demo/Demo-#{version}.zip",
       description: "Says \"hi\"", homepage: "https://example.com/", bundleID: "com.example.demo",
       macOS: ":sonoma", autoUpdates: true, sandboxed: true)
     let text = template.render()

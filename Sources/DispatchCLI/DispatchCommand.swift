@@ -85,18 +85,30 @@ extension DispatchCommand {
       let identity = try signingIdentity
         ?? Self.pickIdentity(
           UserConfig.developerIDs(inFindIdentityOutput: identities), current: current?.signingIdentity)
-      let host = try uploadHost ?? Self.ask("SSH host or alias to upload to", suggestion: current?.uploadHost)
-      let root = try uploadRoot
-        ?? Self.ask("Folder on \(host) that holds one folder per app", suggestion: current?.uploadRoot)
-      let base = try publicBaseURL
-        ?? Self.ask("Public address of that folder", suggestion: current?.publicBaseURL)
+      let host = try uploadHost
+        ?? Self.ask(
+          "SSH host or alias to upload to (empty if every app uses GitHub Releases)",
+          suggestion: current?.uploadHost, allowEmpty: true)
+      var root: String?
+      var base: String?
+      if !host.isEmpty {
+        root = try uploadRoot
+          ?? Self.ask("Folder on \(host) that holds one folder per app", suggestion: current?.uploadRoot)
+        base = try publicBaseURL
+          ?? Self.ask("Public address of that folder", suggestion: current?.publicBaseURL)
+      }
       let tap = try tapDir
         ?? Self.ask(
           "Homebrew tap checkout (empty for none)", suggestion: current?.tapDir, allowEmpty: true)
 
-      let config = UserConfig(
-        signingIdentity: identity, uploadHost: host, uploadRoot: root, publicBaseURL: base,
-        tapDir: tap.isEmpty ? nil : Self.homeRelative(tap))
+      var config = UserConfig(
+        signingIdentity: identity, uploadHost: host.isEmpty ? nil : host, uploadRoot: root,
+        publicBaseURL: base, tapDir: tap.isEmpty ? nil : Self.homeRelative(tap))
+      // Keep what setup does not ask for.
+      config.teamID = current?.teamID
+      config.notaryKey = current?.notaryKey
+      config.sparkleKeyFile = current?.sparkleKeyFile.map(Self.homeRelative)
+      if let key = config.notaryKey { config.notaryKey?.path = Self.homeRelative(key.path) }
       _ = try config.resolvedTeamID()
       let data = try config.encoded()
       if self.print {

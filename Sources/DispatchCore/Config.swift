@@ -66,12 +66,17 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// Sign the ZIP for Sparkle and publish `appcast.xml`. False for an app without Sparkle:
   /// `latest.json`, with the ZIP's SHA-256, is then the release record. Default: true.
   public var sparkle: Bool?
+  /// `owner/repo`: publish to that repository's GitHub Releases instead of the rsync server.
+  /// Default: none.
+  public var github: String?
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
-    latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil, sparkle: Bool? = nil
+    latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil, sparkle: Bool? = nil,
+    github: String? = nil
   ) {
+    self.github = github
     self.test = test
     self.sandbox = sandbox
     self.sparkle = sparkle
@@ -93,7 +98,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   static let topLevelKeys: Set<String> = [
     "$schema", "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
-    "sandbox", "sparkle",
+    "sandbox", "sparkle", "github",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",
@@ -177,6 +182,7 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
   case userConfigMissing(String)
   case noTeamID(String)
   case noReleaseRecord
+  case noUploadServer
   /// An error in the file at the path.
   case inFile(String, ConfigError)
 
@@ -201,6 +207,8 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
       "Cannot read a team ID from \"\(identity)\". Set teamID in the user config."
     case .noReleaseRecord:
       "\"sparkle\": false needs latest.json: without an appcast it records the served release. Remove \"latestJSON\": false."
+    case .noUploadServer:
+      "The user config has no upload server (uploadHost, uploadRoot, publicBaseURL). Add them with `dispatch setup --force`, or publish to GitHub Releases with \"github\": \"owner/repo\" in dispatch.json."
     case .inFile(let path, let error): "\(path): \(error.description)"
     }
   }

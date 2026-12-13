@@ -8,12 +8,13 @@ public struct UserConfig: Codable, Equatable, Sendable {
   public var signingIdentity: String
   /// Default: the team ID in parentheses at the end of `signingIdentity`.
   public var teamID: String?
-  /// The SSH host or `~/.ssh/config` alias rsync uploads to.
-  public var uploadHost: String
+  /// The SSH host or `~/.ssh/config` alias rsync uploads to. The three server keys are needed by
+  /// every app that does not publish to GitHub Releases.
+  public var uploadHost: String?
   /// The folder on the upload host that holds one folder per app.
-  public var uploadRoot: String
+  public var uploadRoot: String?
   /// The public address of `uploadRoot`.
-  public var publicBaseURL: String
+  public var publicBaseURL: String?
   /// The Homebrew tap checkout whose `Casks/<cask>.rb` a release bumps. `~` is expanded.
   /// Default: none, and releases leave Homebrew alone.
   public var tapDir: String?
@@ -38,8 +39,8 @@ public struct UserConfig: Codable, Equatable, Sendable {
   }
 
   public init(
-    signingIdentity: String, teamID: String? = nil, uploadHost: String, uploadRoot: String,
-    publicBaseURL: String, tapDir: String? = nil, notaryKey: NotaryKey? = nil,
+    signingIdentity: String, teamID: String? = nil, uploadHost: String? = nil,
+    uploadRoot: String? = nil, publicBaseURL: String? = nil, tapDir: String? = nil, notaryKey: NotaryKey? = nil,
     sparkleKeyFile: String? = nil
   ) {
     self.signingIdentity = signingIdentity

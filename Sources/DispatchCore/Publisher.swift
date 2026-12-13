@@ -51,25 +51,103 @@ public struct Publisher: Sendable {
   ) throws {
     try rsync(zip, flags: "-avP", what: zip.lastPathComponent)
 
-    if let latestJSON, let feedURL = config.feedURL {
+    if let latestJSON, config.feedURL != nil {
       try rsync(latestJSON, flags: "-av", what: "latest.json")
-      let served = try fetch(feedURL).flatMap { LatestJSON.decode($0)?.version }
-      guard served == version else {
-        throw PipelineError.servedMismatch(url: feedURL, served: served, expected: version)
-      }
-      Console.info("Verified \(feedURL) serves version \(version).")
+      try verifyLatestJSON(version: version)
     }
 
-    if let appcast, let appcastURL = config.appcastURL {
+    if let appcast, config.appcastURL != nil {
       try rsync(appcast, flags: "-av", what: "appcast.xml")
-      let served = try fetch(appcastURL).flatMap { Appcast.servedBundleVersion(in: $0) }
-      guard served == bundleVersion else {
-        throw PipelineError.servedMismatch(url: appcastURL, served: served, expected: bundleVersion)
-      }
-      Console.info("Verified \(appcastURL) serves version \(bundleVersion).")
+      try verifyAppcast(bundleVersion: bundleVersion)
     }
 
     uploadLatestCopy(zip, as: config.latestZipName, version: version)
+  }
+
+  func verifyLatestJSON(version: String, attempts: Int = 1, delay: TimeInterval = 0) throws {
+    guard let feedURL = config.feedURL else { return }
+    try verify(feedURL, expected: version, attempts: attempts, delay: delay) {
+      LatestJSON.decode($0)?.version
+    }
+  }
+
+  func verifyAppcast(bundleVersion: String, attempts: Int = 1, delay: TimeInterval = 0) throws {
+    guard let appcastURL = config.appcastURL else { return }
+    try verify(appcastURL, expected: bundleVersion, attempts: attempts, delay: delay) {
+      Appcast.servedBundleVersion(in: $0)
+    }
+  }
+
+  /// Reads `url` back until it serves `expected`, up to `attempts` times.
+  private func verify(
+    _ url: String, expected: String, attempts: Int, delay: TimeInterval,
+    read: (String) -> String?
+  ) throws {
+    var served: String?
+    for attempt in 1...max(attempts, 1) {
+      served = try fetch(url).flatMap(read)
+      if served == expected { break }
+      if attempt < attempts { Thread.sleep(forTimeInterval: delay) }
+    }
+    guard served == expected else {
+      throw PipelineError.servedMismatch(url: url, served: served, expected: expected)
+    }
+    Console.info("Verified \(url) serves version \(expected).")
+  }
+
+  /// GitHub Releases: the files go into a draft release `v<version>`, which is published only when
+  /// all of them are there, so the `releases/latest/download` addresses never point at a release
+  /// with missing files. Then the feeds are read back, with retries while GitHub's redirect
+  /// catches up.
+  public func publishGitHubRelease(
+    zip: URL, latestJSON: URL?, appcast: URL?, dmg: URL?, version: String,
+    bundleVersion: String, notes: String, releaseDir: URL, retryDelay: TimeInterval = 5
+  ) throws {
+    guard let repo = config.githubRepo else { return }
+    let tag = "v\(version)"
+    let view = try runner.run(
+      "gh", ["release", "view", tag, "--repo", repo, "--json", "isDraft", "--jq", ".isDraft"])
+    if view.succeeded {
+      guard view.output.trimmingCharacters(in: .whitespacesAndNewlines) == "true" else {
+        throw PipelineError.githubReleasePublished(tag)
+      }
+      Console.info("Continuing the draft release \(tag).")
+    } else {
+      Console.step("Creating the draft release \(tag) in \(repo)")
+      let notesFile = releaseDir.appending(path: "release-notes.md")
+      try Data(notes.utf8).write(to: notesFile)
+      let head = try runner.checked("git", ["-C", path(config.repoRoot), "rev-parse", "HEAD"])
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      try runner.checked(
+        "gh",
+        [
+          "release", "create", tag, "--repo", repo, "--draft", "--title",
+          "\(config.appName) \(version)", "--notes-file", path(notesFile), "--target", head,
+        ], mode: .stream)
+    }
+
+    // The version-less copies need their own file names.
+    let copies = releaseDir.appending(path: "github")
+    try? FileManager.default.removeItem(at: copies)
+    try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+    var files = [zip]
+    for (file, name) in [(zip, config.latestZipName), (dmg, config.latestDMGName)] {
+      guard let file else { continue }
+      let copy = copies.appending(path: name)
+      try FileManager.default.copyItem(at: file, to: copy)
+      files.append(copy)
+    }
+    files += [dmg, latestJSON, appcast].compactMap { $0 }
+    Console.step("Uploading \(files.count) files to \(tag)")
+    let upload = try runner.run(
+      "gh", ["release", "upload", tag, "--repo", repo, "--clobber"] + files.map(path), mode: .stream)
+    guard upload.succeeded else { throw PipelineError.uploadFailed("GitHub release \(tag)") }
+
+    Console.step("Publishing \(tag)")
+    try runner.checked(
+      "gh", ["release", "edit", tag, "--repo", repo, "--draft=false", "--latest"], mode: .stream)
+    try verifyLatestJSON(version: version, attempts: 6, delay: retryDelay)
+    try verifyAppcast(bundleVersion: bundleVersion, attempts: 6, delay: retryDelay)
   }
 
   /// A copy under a fixed name, so download links on websites never carry a version. rsync writes
@@ -86,7 +164,7 @@ public struct Publisher: Sendable {
       Console.warn("\(name) upload failed. Website download links still point at the old file.")
       return
     }
-    let url = config.downloadURLPrefix + name
+    let url = config.latestURL(for: name)
     let localSize = (try? FileManager.default.attributesOfItem(atPath: path(file))[.size] as? Int)
       .flatMap { $0 }
     let head = try? runner.run("curl", ["-fsSI", "--max-time", "15", url])

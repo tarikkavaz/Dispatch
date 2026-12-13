@@ -58,9 +58,9 @@ Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPAT
 | --- | --- | --- |
 | `signingIdentity` | required | `Developer ID Application: Name (TEAMID)` |
 | `teamID` | from the identity | Team for `notarytool` |
-| `uploadHost` | required | SSH host or `~/.ssh/config` alias rsync uploads to |
-| `uploadRoot` | required | Folder on that host with one folder per app |
-| `publicBaseURL` | required | Public address of `uploadRoot` |
+| `uploadHost` | none | SSH host or `~/.ssh/config` alias rsync uploads to; the three server keys are required for every app that does not use GitHub Releases |
+| `uploadRoot` | none | Folder on that host with one folder per app |
+| `publicBaseURL` | none | Public address of `uploadRoot` |
 | `tapDir` | none | Homebrew tap checkout; without it releases leave Homebrew alone. `~` is expanded |
 | `notaryKey` | none | App Store Connect API key `{ "path": "~/keys/AuthKey_X.p8", "keyID": "...", "issuer": "..." }` for `notarytool`, instead of each app's Keychain profile |
 | `sparkleKeyFile` | none | Sparkle private key file (`generate_keys -x` exports it), instead of the login Keychain |
@@ -72,7 +72,7 @@ Unknown keys are an error. Without the file, every command except `setup` stops 
 - macOS 15 or later, Xcode command-line tools, and `xcodegen` for XcodeGen projects.
 - A Developer ID Application certificate in the Keychain, and a `notarytool` profile per app (`dispatch setup-notary`).
 - Usually [Sparkle](https://sparkle-project.org) in the app, with the EdDSA private key in the login Keychain. Dispatch signs the ZIP with Sparkle's `sign_update` and writes the appcast. An app without Sparkle sets `"sparkle": false`.
-- A server you can reach with rsync over SSH, whose upload folder is served over HTTPS at `publicBaseURL`. Each app gets its own folder with the ZIP, DMG, `appcast.xml` and `latest.json`.
+- Somewhere to publish: a server you can reach with rsync over SSH, whose upload folder is served over HTTPS at `publicBaseURL` (each app gets its own folder with the ZIP, DMG, `appcast.xml` and `latest.json`), or the app's GitHub repository (`"github": "owner/repo"` and the [`gh`](https://cli.github.com) CLI, signed in).
 - Optional: a Homebrew tap checkout. `dispatch cask --desc "..."` writes a new `Casks/<cask>.rb` from the project's settings (bundle ID for the zap paths, minimum macOS, `auto_updates` for Sparkle apps); each release then bumps it.
 - A `CHANGELOG.md` with a `## [<version>]` section of bullets for every release. Sparkle shows the section; its first bullet is the note in `latest.json`.
 
@@ -129,6 +129,7 @@ Only `app` and `build.kind` are required. Unknown keys are an error. Both files 
 | `changelog` | `CHANGELOG.md` | Must have a `## [<version>]` section with bullets |
 | `dmg` | `true` | Also build a signed, notarized DMG |
 | `latestJSON` | `true` | Also write and upload `latest.json`; required when `sparkle` is `false` |
+| `github` | none | `owner/repo`: publish to that repository's GitHub Releases instead of the rsync server (see below) |
 | `sparkle` | `true` | Sign the ZIP for Sparkle and publish `appcast.xml`. `false`: no Sparkle tools or key needed, and `latest.json` gets the ZIP's `url` and `sha256` and is the release record |
 | `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
 | `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision |
@@ -181,6 +182,7 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 ## Notes
 
 - Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back, Sparkle apps only), `<App>-latest.zip` (a failure only warns), then, when a tap is configured, the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
+- GitHub Releases (`"github": "owner/repo"`): Dispatch creates a draft release `v<version>` at the current commit (it must be pushed) with the changelog section as notes, uploads the ZIP, DMG, `latest.json`, `appcast.xml` and the `-latest` copies to it, and only then publishes it. The feeds and the `-latest` copies are served from `https://github.com/<owner>/<repo>/releases/latest/download/<file>`, which follows the newest published release, so Sparkle's feed address never changes. A draft left by a stopped run is continued; a published release of the same version is refused. `gh` must be signed in with write access to the repository.
 - A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.

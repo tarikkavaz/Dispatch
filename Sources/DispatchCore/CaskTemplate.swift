@@ -6,7 +6,8 @@ public struct CaskTemplate: Equatable, Sendable {
   public var token: String
   public var appName: String
   public var version: String
-  public var downloadURLPrefix: String
+  /// The ZIP's address with Homebrew's `#{version}`.
+  public var urlTemplate: String
   public var description: String
   public var homepage: String
   public var bundleID: String
@@ -15,14 +16,14 @@ public struct CaskTemplate: Equatable, Sendable {
   public var sandboxed: Bool
 
   public init(
-    token: String, appName: String, version: String, downloadURLPrefix: String,
+    token: String, appName: String, version: String, urlTemplate: String,
     description: String, homepage: String, bundleID: String, macOS: String, autoUpdates: Bool,
     sandboxed: Bool
   ) {
     self.token = token
     self.appName = appName
     self.version = version
-    self.downloadURLPrefix = downloadURLPrefix
+    self.urlTemplate = urlTemplate
     self.description = description
     self.homepage = homepage
     self.bundleID = bundleID
@@ -48,7 +49,7 @@ public struct CaskTemplate: Equatable, Sendable {
         version "\(q(version))"
         sha256 "\(String(repeating: "0", count: 64))"
 
-        url "\(q(downloadURLPrefix))\(q(appName))-#{version}.zip"
+        url "\(q(urlTemplate))"
         name "\(q(appName))"
         desc "\(q(description))"
         homepage "\(q(homepage))"
@@ -96,8 +97,8 @@ public struct CaskCreator: Sendable {
     }
     return CaskTemplate(
       token: config.caskToken, appName: config.appName, version: info.version,
-      downloadURLPrefix: config.downloadURLPrefix, description: description,
-      homepage: homepage ?? config.downloadURLPrefix, bundleID: bundleID, macOS: macOS,
+      urlTemplate: config.caskURLTemplate, description: description,
+      homepage: homepage ?? config.githubRepo.map { "https://github.com/\($0)" } ?? config.downloadURLPrefix, bundleID: bundleID, macOS: macOS,
       autoUpdates: config.appcastURL != nil, sandboxed: config.requireSandbox)
   }
 

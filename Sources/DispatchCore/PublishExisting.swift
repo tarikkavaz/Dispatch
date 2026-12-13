@@ -88,21 +88,38 @@ public struct PublishExisting: Sendable {
     switch Self.compare(local: local, served: served) {
     case .sameRelease:
       Console.info("\(publisher.recordURL) already serves this release. Skipping the ZIP and feeds.")
-      publisher.uploadLatestCopy(zip, as: config.latestZipName, version: version)
+      // A published GitHub release already has its latest copies.
+      if config.githubRepo == nil {
+        publisher.uploadLatestCopy(zip, as: config.latestZipName, version: version)
+      }
     case .otherBytes:
       throw PipelineError.otherBytesServed(version)
     case .newerServed(let servedVersion):
       throw PipelineError.alreadyServed(version: version, served: servedVersion)
     case .notServed:
-      try publisher.upload(
-        zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil,
-        appcast: config.appcastURL != nil ? appcastURL : nil,
-        version: version, bundleVersion: local.bundleVersion)
+      if config.githubRepo != nil {
+        let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
+        let notes = (try? Changelog(contentsOf: config.changelogPath))?.section(for: version)?
+          .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try publisher.publishGitHubRelease(
+          zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil,
+          appcast: config.appcastURL != nil ? appcastURL : nil,
+          dmg: fm.fileExists(atPath: path(dmg)) ? dmg : nil, version: version,
+          bundleVersion: local.bundleVersion,
+          notes: notes, releaseDir: releaseDir)
+      } else {
+        try publisher.upload(
+          zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil,
+          appcast: config.appcastURL != nil ? appcastURL : nil,
+          version: version, bundleVersion: local.bundleVersion)
+      }
       feedsUploaded = true
     }
 
     let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
-    if fm.fileExists(atPath: path(dmg)) { publisher.uploadDMG(dmg, version: version) }
+    if config.githubRepo == nil && fm.fileExists(atPath: path(dmg)) {
+      publisher.uploadDMG(dmg, version: version)
+    }
 
     var caskUpdated = false
     if let caskPath = config.caskPath, let cask = try? String(contentsOf: caskPath, encoding: .utf8),
