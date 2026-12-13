@@ -48,6 +48,32 @@ struct PipelinePartsTests {
       buildSettings: "    CODE_SIGN_ENTITLEMENTS = Missing.entitlements\n", projectDirectory: tmp))
   }
 
+  @Test func findsAMissingBundleExecutable() throws {
+    let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-exe-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp.appending(path: "App"), withIntermediateDirectories: true)
+    func write(_ dict: [String: Any], _ name: String) throws {
+      try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        .write(to: tmp.appending(path: "App/\(name)"))
+    }
+    try write(["CFBundleExecutable": "$(EXECUTABLE_NAME)"], "Good.plist")
+    try write(["CFBundleName": "App"], "Bad.plist")
+    let root = tmp.path(percentEncoded: false)
+    func settings(_ file: String, generate: String = "NO") -> String {
+      "    GENERATE_INFOPLIST_FILE = \(generate)\n    INFOPLIST_FILE = App/\(file)\n    SRCROOT = \(root)\n"
+    }
+    let elsewhere = URL(filePath: "/nowhere")
+    #expect(BundleExecutable.missingFile(buildSettings: settings("Good.plist"), projectDirectory: elsewhere) == nil)
+    #expect(
+      BundleExecutable.missingFile(buildSettings: settings("Bad.plist"), projectDirectory: elsewhere)?
+        .lastPathComponent == "Bad.plist")
+    // Xcode adds the key to a generated Info.plist.
+    #expect(
+      BundleExecutable.missingFile(
+        buildSettings: settings("Bad.plist", generate: "YES"), projectDirectory: elsewhere) == nil)
+    #expect(BundleExecutable.missingFile(buildSettings: "", projectDirectory: tmp) == nil)
+  }
+
   @Test func checksSigningDetails() throws {
     let identity = "Developer ID Application: Test (TEAM)"
     let good = """
@@ -183,6 +209,7 @@ struct PreflightTests {
       to: repo.appending(path: "CHANGELOG.md"), atomically: true, encoding: .utf8)
     let plist: [String: Any] = [
       "CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "52", "LSMinimumSystemVersion": "14.0",
+      "CFBundleExecutable": "Demo",
     ]
     try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
       .write(to: repo.appending(path: "Info.plist"))
@@ -265,6 +292,19 @@ struct PreflightTests {
     let result = try Preflight(config: config, runner: runner(), environment: ["SPARKLE_BIN": "/sparkle"])
       .run(upload: true, generateProject: false)
     #expect(result.sandbox == .afterBuild)
+  }
+
+  @Test func scriptBuildWithoutExecutableFails() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let plist: [String: Any] = [
+      "CFBundleShortVersionString": "1.2.0", "CFBundleVersion": "52", "LSMinimumSystemVersion": "14.0",
+    ]
+    let url = config.infoPlistPath!
+    try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+    #expect(throws: PipelineError.noBundleExecutable(url.path(percentEncoded: false))) {
+      try Preflight(config: config, runner: runner(), environment: ["SPARKLE_BIN": "/sparkle"])
+        .run(upload: true, generateProject: false)
+    }
   }
 
   @Test func noTapSkipsTheTapCheck() throws {

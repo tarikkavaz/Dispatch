@@ -74,6 +74,7 @@ public struct Preflight: Sendable {
       try settings.map(VersionInfo.parse(buildSettings:))
       ?? VersionInfo.read(infoPlist: config.infoPlistPath!)
     let sandbox = try checkSandbox(buildSettings: settings)
+    try checkBundleExecutable(buildSettings: settings)
     _ = try Changelog(contentsOf: config.changelogPath).html(for: info.version)
     guard let symbol = Homebrew.macOSSymbol(forDeploymentTarget: info.minimumSystemVersion) else {
       throw PipelineError.noMacOSSymbol(info.minimumSystemVersion)
@@ -96,6 +97,19 @@ public struct Preflight: Sendable {
     guard Sandbox.isEnabled(buildSettings: settings, projectDirectory: project.deletingLastPathComponent())
     else { throw PipelineError.notSandboxed("The \(config.scheme ?? config.appName) target") }
     return .inBuildSettings
+  }
+
+  /// Fails when the app's hand-written Info.plist lacks `CFBundleExecutable`.
+  public func checkBundleExecutable(buildSettings settings: String?) throws {
+    if let settings, let project = config.projectPath {
+      if let file = BundleExecutable.missingFile(
+        buildSettings: settings, projectDirectory: project.deletingLastPathComponent())
+      {
+        throw PipelineError.noBundleExecutable(file.path(percentEncoded: false))
+      }
+    } else if let plist = config.infoPlistPath, BundleExecutable.isMissing(in: plist) {
+      throw PipelineError.noBundleExecutable(plist.path(percentEncoded: false))
+    }
   }
 
   /// `xcodebuild -showBuildSettings` of the app target, or nil for a `script` build.
