@@ -100,7 +100,7 @@ public enum Initializer {
       let exportOptions = join(dir, "scripts/ExportOptions.plist")
       if exportOptions != "scripts/ExportOptions.plist" { build.exportOptions = exportOptions }
       if !exists(exportOptions) {
-        notes.append("\(exportOptions) does not exist yet. Copy it from Posta before releasing.")
+        notes.append("\(exportOptions) does not exist yet. Create it before releasing (see \"Export options\" in the Dispatch README).")
       }
     case .script:
       build.command = hints.buildCommand ?? "sh scripts/make-app.sh"
