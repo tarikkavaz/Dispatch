@@ -1,6 +1,6 @@
 import Foundation
 
-/// Uploads a release to casks.example.com and bumps the cask in the tap. The order is the one the
+/// Uploads a release to the user config's upload host and bumps the cask in the tap, if any. The order is the one the
 /// release scripts kept: ZIP, `latest.json`, `appcast.xml` (each feed read back before the next
 /// step), then the version-less latest ZIP, then the cask, so nothing ever points at a missing file.
 public struct Publisher: Sendable {

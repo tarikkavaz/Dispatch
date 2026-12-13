@@ -46,7 +46,8 @@ public struct AppConfig: Codable, Equatable, Sendable {
   public var build: Build
   /// Homebrew cask token. Default: the app name in lower case.
   public var cask: String?
-  /// Folder on casks.example.com. Default: the app name in lower case.
+  /// Folder under the user config's `uploadRoot` and `publicBaseURL`. Default: the app name in
+  /// lower case.
   public var feedFolder: String?
   /// Default: `<app>-notary`.
   public var notaryProfile: String?
