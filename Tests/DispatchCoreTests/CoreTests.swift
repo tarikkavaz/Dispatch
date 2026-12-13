@@ -113,6 +113,45 @@ struct FeedTests {
     #expect(Appcast.servedBundleVersion(in: xml) == "52")
   }
 
+  func appcast(_ version: String, build: String, channel: String?, keeping: [String] = []) throws -> String {
+    try Appcast(
+      appName: "Demo", shortVersion: version, bundleVersion: build, minimumSystemVersion: "14.0",
+      notesHTML: "<ul>\n<li>x</li>\n</ul>", downloadURL: "https://x/Demo-\(version).zip",
+      signature: signature, date: Date(timeIntervalSince1970: 0), channel: channel
+    ).xml(keeping: keeping)
+  }
+
+  @Test func channelsLiveSideBySide() throws {
+    let stable = try appcast("1.2.0", build: "50", channel: nil)
+    #expect(!stable.contains("sparkle:channel"))
+
+    // A beta keeps the stable item after it.
+    let beta = try appcast(
+      "1.3.0", build: "52", channel: "beta",
+      keeping: Appcast.itemsToKeep(in: stable, newChannel: "beta", newBundleVersion: "52"))
+    #expect(beta.contains("<sparkle:channel>beta</sparkle:channel>"))
+    let items = Appcast.items(in: beta)
+    #expect(items.map(\.item.shortVersion) == ["1.3.0", "1.2.0"])
+    #expect(items.map(\.item.channel) == ["beta", nil])
+    #expect(Appcast.item(in: beta, channel: nil)?.shortVersion == "1.2.0")
+    #expect(Appcast.item(in: beta, channel: "beta")?.bundleVersion == "52")
+    #expect(Appcast.servedBundleVersion(in: beta) == "52")  // read-back sees the new item first
+
+    // A newer beta replaces the old one and still keeps the stable item.
+    let beta2 = try appcast(
+      "1.3.0", build: "53", channel: "beta",
+      keeping: Appcast.itemsToKeep(in: beta, newChannel: "beta", newBundleVersion: "53"))
+    #expect(Appcast.items(in: beta2).map(\.item.bundleVersion) == ["53", "50"])
+
+    // A stable release keeps a newer beta, and drops one it supersedes.
+    #expect(Appcast.itemsToKeep(in: beta2, newChannel: nil, newBundleVersion: "51").count == 1)
+    #expect(Appcast.itemsToKeep(in: beta2, newChannel: nil, newBundleVersion: "54").isEmpty)
+    let release = try appcast(
+      "1.3.0", build: "54", channel: nil,
+      keeping: Appcast.itemsToKeep(in: beta2, newChannel: nil, newBundleVersion: "54"))
+    #expect(Appcast.items(in: release).count == 1)
+  }
+
   @Test func notesCannotBreakCDATA() {
     let appcast = Appcast(
       appName: "A", shortVersion: "1", bundleVersion: "1", minimumSystemVersion: "14.0",

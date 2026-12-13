@@ -41,17 +41,16 @@ public struct PublishExisting: Sendable {
 
     let appcastURL = releaseDir.appending(path: "appcast.xml")
     let latestJSON = releaseDir.appending(path: "latest.json")
-    let hasLatestJSON = config.feedURL != nil
-    if hasLatestJSON && !fm.fileExists(atPath: path(latestJSON)) {
-      throw PipelineError.notFound(path(latestJSON))
-    }
 
     let local: Record
+    // The channel of the built release: its appcast's first item is the new one.
+    var channel: String?
     if config.appcastURL != nil {
       guard let appcastText = try? String(contentsOf: appcastURL, encoding: .utf8),
-        let item = Appcast.firstItem(in: appcastText)
+        let item = Appcast.items(in: appcastText).first?.item
       else { throw PipelineError.notFound(path(appcastURL)) }
       local = Record(item)
+      channel = item.channel
     } else {
       guard let text = try? String(contentsOf: latestJSON, encoding: .utf8),
         let latest = LatestJSON.decode(text), let record = Record(latest)
@@ -61,6 +60,11 @@ public struct PublishExisting: Sendable {
         version: record.version, bundleVersion: record.bundleVersion,
         fingerprint: record.fingerprint,
         minimumSystemVersion: try BundleInfo(app: app).minimumSystemVersion)
+    }
+    // latest.json belongs to default-channel releases only.
+    let hasLatestJSON = config.feedURL != nil && channel == nil
+    if hasLatestJSON && !fm.fileExists(atPath: path(latestJSON)) {
+      throw PipelineError.notFound(path(latestJSON))
     }
     let version = local.version
     let zip = releaseDir.appending(path: "\(config.appName)-\(version).zip")
@@ -81,15 +85,16 @@ public struct PublishExisting: Sendable {
     let servedText = try publisher.fetch(publisher.recordURL)
     let served: Record? =
       config.appcastURL != nil
-      ? servedText.flatMap { Appcast.firstItem(in: $0) }.map(Record.init)
+      ? servedText.flatMap { Appcast.item(in: $0, channel: channel) }.map(Record.init)
       : servedText.flatMap { LatestJSON.decode($0) }.flatMap { Record($0) }
+    let stable = channel == nil
 
     var feedsUploaded = false
     switch Self.compare(local: local, served: served) {
     case .sameRelease:
       Console.info("\(publisher.recordURL) already serves this release. Skipping the ZIP and feeds.")
-      // A published GitHub release already has its latest copies.
-      if config.githubRepo == nil {
+      // A published GitHub release already has its latest copies; a channel release has none.
+      if config.githubRepo == nil && stable {
         publisher.uploadLatestCopy(zip, as: config.latestZipName, version: version)
       }
     case .otherBytes:
@@ -111,18 +116,20 @@ public struct PublishExisting: Sendable {
         try publisher.upload(
           zip: zip, latestJSON: hasLatestJSON ? latestJSON : nil,
           appcast: config.appcastURL != nil ? appcastURL : nil,
-          version: version, bundleVersion: local.bundleVersion)
+          version: version, bundleVersion: local.bundleVersion, latestCopy: stable)
       }
       feedsUploaded = true
     }
 
     let dmg = releaseDir.appending(path: "\(config.appName)-\(version).dmg")
     if config.githubRepo == nil && fm.fileExists(atPath: path(dmg)) {
-      publisher.uploadDMG(dmg, version: version)
+      publisher.uploadDMG(dmg, version: version, latestCopy: stable)
     }
 
     var caskUpdated = false
-    if let caskPath = config.caskPath, let cask = try? String(contentsOf: caskPath, encoding: .utf8),
+    if !stable {
+      Console.info("\(channel!) release: the cask stays on the default-channel release.")
+    } else if let caskPath = config.caskPath, let cask = try? String(contentsOf: caskPath, encoding: .utf8),
       cask.contains("version \"\(version)\""), cask.contains("sha256 \"\(sha)\"")
     {
       Console.info("The cask already has \(version) with this ZIP's hash.")

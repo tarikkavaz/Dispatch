@@ -11,11 +11,15 @@ public struct ReleaseOptions: Sendable {
   public var pushTap = false
   /// Tag the released commit `v<version>` and push the tag.
   public var tag = false
+  /// A Sparkle channel such as `beta`: only installs that opt in see the release, and
+  /// `latest.json`, the `-latest` copies and the cask stay on the default-channel release.
+  public var channel: String?
 
   public init(
     allowDirty: Bool = false, upload: Bool = true, resume: Bool = false, dmg: Bool = true,
-    reveal: Bool = true, pushTap: Bool = false, tag: Bool = false
+    reveal: Bool = true, pushTap: Bool = false, tag: Bool = false, channel: String? = nil
   ) {
+    self.channel = channel
     self.allowDirty = allowDirty
     self.upload = upload
     self.resume = resume
@@ -61,6 +65,14 @@ public struct ReleasePipeline: Sendable {
 
   public func run(_ options: ReleaseOptions, now: Date = Date()) throws -> ReleaseOutput {
     let makeDMG = options.dmg && config.makeDMG
+    if options.channel != nil {
+      guard config.appcastURL != nil else {
+        throw PipelineError.channelUnsupported("channels are a Sparkle feature, and this app sets \"sparkle\": false")
+      }
+      guard config.githubRepo == nil else {
+        throw PipelineError.channelUnsupported("GitHub's latest/download address only follows default-channel releases")
+      }
+    }
     if !options.resume && !options.allowDirty {
       let status = try runner.checked("git", ["status", "--short"], in: config.repoRoot)
       guard status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -74,7 +86,7 @@ public struct ReleasePipeline: Sendable {
     let app = config.appName
     let publisher = Publisher(config: config, runner: runner)
     // Before the build, so a version that is already out fails in seconds, not after notarization.
-    if options.upload { try publisher.checkNotServed(version: info.version) }
+    if options.upload { try publisher.checkNotServed(version: info.version, channel: options.channel) }
 
     let base = ReleaseDirectory.baseName(app: app, info: info)
     let releaseDir: URL
@@ -124,9 +136,13 @@ public struct ReleasePipeline: Sendable {
     try fm.copyItem(at: finalZip, to: uploadZip)
     let sha = try FileDigest.sha256(of: uploadZip)
 
+    // Items of other channels in the served appcast stay in the new one.
+    let kept = config.appcastURL.flatMap { try? publisher.fetch($0) }.flatMap { $0 }.map {
+      Appcast.itemsToKeep(in: $0, newChannel: options.channel, newBundleVersion: bundle.bundleVersion)
+    } ?? []
     let feeds = try writeFeeds(
       info: info, bundle: bundle, uploadZip: uploadZip, sha256: sha, releaseDir: releaseDir,
-      sparkleBin: preflight.sparkleBin, now: now)
+      sparkleBin: preflight.sparkleBin, now: now, channel: options.channel, keeping: kept)
 
     // Before any upload, so a DMG that fails notarization stops the release with nothing published.
     let dmg = makeDMG ? try buildDMG(appURL: appURL, releaseDir: releaseDir, version: info.version) : nil
@@ -143,13 +159,18 @@ public struct ReleasePipeline: Sendable {
           version: info.version, bundleVersion: bundle.bundleVersion, notes: notes,
           releaseDir: releaseDir)
       } else {
+        let stable = options.channel == nil
         try publisher.upload(
           zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast,
-          version: info.version, bundleVersion: bundle.bundleVersion)
-        if let dmg { publisher.uploadDMG(dmg, version: info.version) }
+          version: info.version, bundleVersion: bundle.bundleVersion, latestCopy: stable)
+        if let dmg { publisher.uploadDMG(dmg, version: info.version, latestCopy: stable) }
       }
-      caskUpdated = try publisher.bumpCask(
-        version: info.version, sha256: sha, macOS: preflight.macOSSymbol)
+      if options.channel == nil {
+        caskUpdated = try publisher.bumpCask(
+          version: info.version, sha256: sha, macOS: preflight.macOSSymbol)
+      } else {
+        Console.info("\(options.channel!) release: the cask, latest.json and the -latest copies stay on the default-channel release.")
+      }
       if options.pushTap && caskUpdated { tapPushed = publisher.pushTap() }
       if options.tag { tagged = publisher.tagRelease(version: info.version) }
     }
@@ -322,13 +343,14 @@ public struct ReleasePipeline: Sendable {
 
   func writeFeeds(
     info: VersionInfo, bundle: BundleInfo, uploadZip: URL, sha256: String, releaseDir: URL,
-    sparkleBin: URL?, now: Date
+    sparkleBin: URL?, now: Date, channel: String? = nil, keeping: [String] = []
   ) throws -> (latestJSON: URL?, appcast: URL?) {
     Console.step(sparkleBin == nil ? "Writing latest.json" : "Writing latest.json and appcast.xml")
     let changelog = try Changelog(contentsOf: config.changelogPath)
     let downloadURL = config.downloadURL(for: uploadZip.lastPathComponent, version: info.version)
     var latestURL: URL?
-    if config.feedURL != nil {
+    // latest.json describes the default-channel release only.
+    if config.feedURL != nil && channel == nil {
       let url = releaseDir.appending(path: "latest.json")
       let notes = changelog.firstBullet(for: info.version) ?? ""
       // Without Sparkle, latest.json is the release record, so it pins the ZIP.
@@ -349,9 +371,9 @@ public struct ReleasePipeline: Sendable {
       bundleVersion: bundle.bundleVersion, minimumSystemVersion: info.minimumSystemVersion,
       notesHTML: try changelog.html(for: info.version),
       downloadURL: downloadURL,
-      signature: try SparkleSignature(signUpdateOutput: signOutput), date: now)
+      signature: try SparkleSignature(signUpdateOutput: signOutput), date: now, channel: channel)
     let appcastURL = releaseDir.appending(path: "appcast.xml")
-    try Data(try appcast.xml().utf8).write(to: appcastURL)
+    try Data(try appcast.xml(keeping: keeping).utf8).write(to: appcastURL)
     return (latestURL, appcastURL)
   }
 

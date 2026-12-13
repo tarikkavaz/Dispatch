@@ -91,6 +91,7 @@ dispatch release                     # the full pipeline
 dispatch release --no-upload         # build and package only
 dispatch release --resume            # continue at notarization
 dispatch release --push-tap --tag    # also push the tap and tag v<version>
+dispatch release --channel beta      # a Sparkle beta only opted-in installs see
 dispatch publish                     # publish an already built release folder
 ```
 
@@ -183,6 +184,7 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 
 - Publishing order: ZIP, `latest.json` (read back), `appcast.xml` (read back, Sparkle apps only), `<App>-latest.zip` (a failure only warns), then, when a tap is configured, the cask bump with a path-limited commit `feat: <cask> <version>`. Pushing the tap stays manual.
 - GitHub Releases (`"github": "owner/repo"`): Dispatch creates a draft release `v<version>` at the current commit (it must be pushed) with the changelog section as notes, uploads the ZIP, DMG, `latest.json`, `appcast.xml` and the `-latest` copies to it, and only then publishes it. The feeds and the `-latest` copies are served from `https://github.com/<owner>/<repo>/releases/latest/download/<file>`, which follows the newest published release, so Sparkle's feed address never changes. A draft left by a stopped run is continued; a published release of the same version is refused. `gh` must be signed in with write access to the repository.
+- Channels (`release --channel beta`): the appcast item gets `<sparkle:channel>beta</sparkle:channel>`, which Sparkle shows only to installs whose updater delegate allows that channel (`allowedChannels(for:)`). The appcast keeps one item per channel: a beta keeps the default-channel item, and a default-channel release keeps a beta with a higher build number and drops one it supersedes. The version guard compares within the channel. A channel release leaves `latest.json`, the `-latest` copies and the cask on the default-channel release. Not available with `"sparkle": false` or GitHub Releases, whose `latest/download` address only follows default-channel releases.
 - A release refuses, before building, when the served appcast's `shortVersionString` is the same version or newer. A published version never gets new bytes. If a run stopped during the upload, finish it with `dispatch publish`.
 - `--no-reveal` skips revealing the final ZIP in Finder.
 - The DMG (`"dmg": false` or `--no-dmg` to skip) holds the stapled app and an `/Applications` link, and is signed, notarized and stapled itself. It is built before any upload, so a rejected DMG stops the release with nothing published. It is uploaded as `<App>-<version>.dmg` and `<App>-latest.dmg` after the appcast; a failed DMG upload only warns. Sparkle and the cask keep using the ZIP. No background art or window layout yet. The image is UDZO with an APFS volume, made with `diskutil image create from`, because macOS 27 deprecates `hdiutil create`.

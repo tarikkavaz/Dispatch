@@ -258,6 +258,7 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case noHardenedRuntime
   case notSandboxed(String)
   case githubReleasePublished(String)
+  case channelUnsupported(String)
   case githubUnavailable(String)
   case noBundleExecutable(String)
   case notUniversal([String])
@@ -299,6 +300,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .noHardenedRuntime: return "The exported app is not signed with the hardened runtime."
     case .noBundleExecutable(let path):
       return "\(path) has no CFBundleExecutable. Add it with the value $(EXECUTABLE_NAME) (the executable's name for a script build); the release reads it after the export."
+    case .channelUnsupported(let reason):
+      return "--channel is not available for this app: \(reason)."
     case .githubReleasePublished(let tag):
       return "The GitHub release \(tag) is already published. Raise the version: a published version never gets new bytes."
     case .githubUnavailable(let repo):

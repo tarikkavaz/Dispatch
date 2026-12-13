@@ -147,6 +147,42 @@ struct PublisherTests {
   }
 }
 
+struct ChannelGuardTests {
+  @Test func comparesWithinTheChannel() throws {
+    let config = try ResolvedConfig(
+      config: AppConfig(app: "Demo", build: .init(kind: .xcodeproj)), repoRoot: URL(filePath: "/r"),
+      user: .fixture)
+    let served = try CoreTestsAppcast.betaOverStable()
+    let runner = FakeRunner()
+    runner.responses["curl"] = CommandResult(status: 0, output: served)
+    let publisher = Publisher(config: config, runner: runner)
+    // Stable serves 1.2.0, beta serves 1.3.0.
+    try publisher.checkNotServed(version: "1.2.1")
+    #expect(throws: PipelineError.alreadyServed(version: "1.2.0", served: "1.2.0")) {
+      try publisher.checkNotServed(version: "1.2.0")
+    }
+    try publisher.checkNotServed(version: "1.3.1", channel: "beta")
+    #expect(throws: PipelineError.alreadyServed(version: "1.3.0", served: "1.3.0")) {
+      try publisher.checkNotServed(version: "1.3.0", channel: "beta")
+    }
+  }
+}
+
+enum CoreTestsAppcast {
+  static func betaOverStable() throws -> String {
+    let signature = SparkleSignature(edSignature: "s", length: 1)
+    func make(_ v: String, _ b: String, _ c: String?, _ keep: [String]) throws -> String {
+      try Appcast(
+        appName: "Demo", shortVersion: v, bundleVersion: b, minimumSystemVersion: "14.0",
+        notesHTML: "<p>x</p>", downloadURL: "https://x/\(v).zip", signature: signature,
+        date: Date(timeIntervalSince1970: 0), channel: c
+      ).xml(keeping: keep)
+    }
+    let stable = try make("1.2.0", "50", nil, [])
+    return try make("1.3.0", "52", "beta", Appcast.itemsToKeep(in: stable, newChannel: "beta", newBundleVersion: "52"))
+  }
+}
+
 struct GitHubReleaseTests {
   let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-gh-\(UUID().uuidString)")
 
