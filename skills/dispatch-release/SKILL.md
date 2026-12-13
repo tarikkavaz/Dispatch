@@ -1,0 +1,50 @@
+---
+name: dispatch-release
+description: Release a Mac app with the Dispatch CLI (dispatch check, dispatch release, dispatch publish) - version bump, changelog, notarization, upload, appcast, Homebrew cask. Use when asked to release, ship or publish a new version of an app whose repository has a dispatch.json, to set up Dispatch for an app, or when a dispatch command failed.
+---
+
+# dispatch-release
+
+Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in one run. The app repository holds `dispatch.json`; the developer's shared values (signing identity, upload server, Homebrew tap) are in `~/.config/dispatch/config.json`. `dispatch --help` and the Dispatch README are the reference for every option.
+
+## Before anything is published
+
+- A release uploads to a public server and updates the appcast that every installed copy reads. Get the user's go-ahead before running `dispatch release` without `--no-upload`, unless they already asked for the release in this conversation.
+- A published version never gets new bytes. If a version is out and something is wrong, raise the version and release again.
+
+## Release steps
+
+1. Start from a clean, up-to-date default branch with the changes merged.
+2. Raise the version: the marketing version (`MARKETING_VERSION`, or `CFBundleShortVersionString` for a `script` build) and the build number (`CURRENT_PROJECT_VERSION` or `CFBundleVersion`). Sparkle compares `CFBundleVersion`, so it must be higher than the served one.
+3. Add a `## [<version>] - <YYYY-MM-DD>` section to `CHANGELOG.md` with plain bullets for the people using the app. Sparkle shows the whole section; the first bullet is the one-line note in `latest.json`, so put the most important change first. Commit the bump and the changelog.
+4. XcodeGen project: run `xcodegen generate` after the bump. `dispatch check` reads the generated project and only generates it when it is missing, so a stale project reports the old version.
+5. Run `dispatch check`. It must print "Release prerequisites are ready." and the expected version.
+6. Run `dispatch release --no-reveal` as a background or long-running command. Notarization takes minutes and twice (app and DMG); a shell with a short timeout kills it halfway. Do not run it through a mode that times out.
+7. When it finishes, read its summary. If it says the cask was committed, push the tap with the command it prints (`git -C <tap> push`): until then Homebrew still serves the old version.
+8. Tag the release commit and push it if the project tags releases: `git tag v<version> && git push origin v<version>`.
+
+`dispatch release --no-upload` builds and packages everything without publishing, for a trial run. `dispatch publish` publishes that folder later.
+
+## When something fails
+
+| Symptom | Cause and fix |
+| --- | --- |
+| No user config | Run `dispatch setup` (asks for identity, server, tap) |
+| The Git worktree has changes | Commit or stash; `--allow-dirty` only on the user's word |
+| The appcast already serves this version | Raise the version and build number, add a changelog section |
+| No changelog section for the version | Add `## [<version>]` with bullets to `CHANGELOG.md` |
+| Does not turn on the App Sandbox | Add `com.apple.security.app-sandbox` to the entitlements; only an app that is unsandboxed by decision sets `"sandbox": false` in `dispatch.json` |
+| Lacks required architectures | Build universal (`arm64` and `x86_64`) below macOS 27; from 27 `arm64` is enough |
+| Info.plist has no CFBundleExecutable | Add `CFBundleExecutable` = `$(EXECUTABLE_NAME)` to the app's Info.plist |
+| Notarization was not accepted | Read the log path in the error, fix the signing issue, release again |
+| Stopped before or during notarization | `dispatch release --resume` continues the newest export at notarization |
+| Stopped during the upload | `dispatch publish`, never `release` again: it skips what is already served and finishes the rest |
+| Keychain profile is missing | `dispatch setup-notary <apple-id>`; the user types the app-specific password |
+| Sparkle tools not found | Build the app once in Xcode, or set `SPARKLE_BIN` |
+
+## Setting up a new app
+
+1. `dispatch init` in the repository root writes `dispatch.json` (`--print` to preview) and lists what is missing.
+2. Add `scripts/ExportOptions.plist` (Developer ID export, see the Dispatch README) for Xcode builds, `build/` to `.gitignore`, and a `CHANGELOG.md`.
+3. `dispatch setup-notary <apple-id>` once per app and Mac, then `dispatch check`.
+4. For Homebrew, the cask `Casks/<cask>.rb` must already exist in the tap; Dispatch only bumps it.

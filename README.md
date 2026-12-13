@@ -38,6 +38,10 @@ For working on Dispatch itself:
    sh scripts/install.sh
    ```
 
+### Agent skill
+
+Both install ways also link [`skills/dispatch-release`](skills/dispatch-release/SKILL.md) into `~/.claude/skills` and `~/.codex/skills`, when those folders exist, so Claude Code and Codex know the release steps and how to recover from each failure in any app repository. `DISPATCH_SKILL=0` skips it; an existing folder of the same name is left alone.
+
 ## User config
 
 Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPATCH_CONFIG` sets another path), never in an app repository. `dispatch setup` writes it: it finds the Developer ID Application identity in the Keychain and asks for the rest. `dispatch setup --force` changes it, `--print` only shows it. See [`config.example.json`](config.example.json).

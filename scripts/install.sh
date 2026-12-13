@@ -4,6 +4,8 @@
 # usage: sh scripts/install.sh
 #   BIN_DIR          where the `dispatch` link goes (default: ~/.local/bin)
 #   DISPATCH_CONFIG  user config path (default: ~/.config/dispatch/config.json)
+#   DISPATCH_SKILL=0 do not link the dispatch-release agent skill into ~/.claude/skills and
+#                    ~/.codex/skills
 #
 # Run it again after a `git pull` to rebuild; an existing user config is kept.
 set -eu
@@ -21,6 +23,8 @@ case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "Note: $BIN_DIR is not on PATH. Add it to your shell profile." ;;
 esac
+
+sh scripts/link-skill.sh "$PWD/skills/dispatch-release"
 
 if [ -f "$CONFIG" ]; then
   echo "User config: $CONFIG (kept; run \`dispatch setup --force\` to change it)"
