@@ -7,6 +7,16 @@ public struct Preflight: Sendable {
     public var sparkleBin: URL
     public var info: VersionInfo
     public var macOSSymbol: String
+    public var sandbox: SandboxCheck
+  }
+
+  public enum SandboxCheck: Sendable, Equatable {
+    /// `"sandbox": false` in `dispatch.json`.
+    case notRequired
+    /// The build settings turn it on. The release checks the signed app again.
+    case inBuildSettings
+    /// A `script` build has no build settings to read, so only the signed app is checked.
+    case afterBuild
   }
 
   public let config: ResolvedConfig
@@ -30,7 +40,7 @@ public struct Preflight: Sendable {
     case .script: break
     }
     if upload { tools += ["curl", "rsync"] }
-    if config.makeDMG { tools.append("hdiutil") }
+    if config.makeDMG { tools.append("diskutil") }
     return tools
   }
 
@@ -59,19 +69,40 @@ public struct Preflight: Sendable {
       sparkleBin.appending(path: "generate_keys").path(percentEncoded: false), ["-p"], mode: .silent)
     guard key.succeeded else { throw PipelineError.sparkleKeyMissing }
 
-    let info = try versionInfo(generateProject: generateProject)
+    let settings = try buildSettings(generateProject: generateProject)
+    let info =
+      try settings.map(VersionInfo.parse(buildSettings:))
+      ?? VersionInfo.read(infoPlist: config.infoPlistPath!)
+    let sandbox = try checkSandbox(buildSettings: settings)
     _ = try Changelog(contentsOf: config.changelogPath).html(for: info.version)
     guard let symbol = Homebrew.macOSSymbol(forDeploymentTarget: info.minimumSystemVersion) else {
       throw PipelineError.noMacOSSymbol(info.minimumSystemVersion)
     }
     try checkTap()
-    return Result(sparkleBin: sparkleBin, info: info, macOSSymbol: symbol)
+    return Result(sparkleBin: sparkleBin, info: info, macOSSymbol: symbol, sandbox: sandbox)
   }
 
   public func versionInfo(generateProject: Bool) throws -> VersionInfo {
+    if let settings = try buildSettings(generateProject: generateProject) {
+      return try VersionInfo.parse(buildSettings: settings)
+    }
+    return try VersionInfo.read(infoPlist: config.infoPlistPath!)
+  }
+
+  /// Fails when the app must be sandboxed and its build settings do not turn the sandbox on.
+  public func checkSandbox(buildSettings settings: String?) throws -> SandboxCheck {
+    guard config.requireSandbox else { return .notRequired }
+    guard let settings, let project = config.projectPath else { return .afterBuild }
+    guard Sandbox.isEnabled(buildSettings: settings, projectDirectory: project.deletingLastPathComponent())
+    else { throw PipelineError.notSandboxed("The \(config.scheme ?? config.appName) target") }
+    return .inBuildSettings
+  }
+
+  /// `xcodebuild -showBuildSettings` of the app target, or nil for a `script` build.
+  public func buildSettings(generateProject: Bool) throws -> String? {
     switch config.buildKind {
     case .script:
-      return try VersionInfo.read(infoPlist: config.infoPlistPath!)
+      return nil
     case .xcodeproj, .xcodegen:
       let project = config.projectPath!
       let projectExists = FileManager.default.fileExists(atPath: project.path(percentEncoded: false))
@@ -84,13 +115,12 @@ public struct Preflight: Sendable {
       guard FileManager.default.fileExists(atPath: project.path(percentEncoded: false)) else {
         throw PipelineError.notFound(project.path(percentEncoded: false))
       }
-      let settings = try runner.checked(
+      return try runner.checked(
         "xcodebuild",
         [
           "-project", project.path(percentEncoded: false), "-target", config.scheme!,
           "-configuration", "Release", "-showBuildSettings",
         ])
-      return try VersionInfo.parse(buildSettings: settings)
     }
   }
 

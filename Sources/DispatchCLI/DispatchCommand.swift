@@ -56,6 +56,11 @@ extension DispatchCommand {
       print("Minimum macOS: \(result.info.minimumSystemVersion) (cask \(result.macOSSymbol))")
       let archs = Signing.requiredArchitectures(forDeploymentTarget: result.info.minimumSystemVersion)
       print("Required architectures: \(archs.joined(separator: ", "))")
+      switch result.sandbox {
+      case .notRequired: print("App Sandbox: not required (\"sandbox\": false)")
+      case .inBuildSettings: print("App Sandbox: on in the build settings, checked again after the build")
+      case .afterBuild: print("App Sandbox: required, checked after the build")
+      }
       print("Signing identity: \(config.signingIdentity)")
       print("Notary profile: \(config.notaryProfile)")
       print("Sparkle tools: \(result.sparkleBin.path(percentEncoded: false))")

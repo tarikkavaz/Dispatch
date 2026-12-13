@@ -20,6 +20,34 @@ struct PipelinePartsTests {
     }
   }
 
+  @Test func readsTheSandboxEntitlement() throws {
+    func plist(_ dict: [String: Any]) throws -> Data {
+      try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+    }
+    #expect(Sandbox.isEnabled(entitlements: try plist([Sandbox.entitlement: true])))
+    #expect(!Sandbox.isEnabled(entitlements: try plist([Sandbox.entitlement: false])))
+    #expect(!Sandbox.isEnabled(entitlements: try plist(["com.apple.security.network.client": true])))
+    #expect(!Sandbox.isEnabled(entitlements: Data()))
+  }
+
+  @Test func readsTheSandboxFromBuildSettings() throws {
+    let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-sb-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp.appending(path: "Posta"), withIntermediateDirectories: true)
+    try PropertyListSerialization.data(
+      fromPropertyList: [Sandbox.entitlement: true], format: .xml, options: 0
+    ).write(to: tmp.appending(path: "Posta/Posta.entitlements"))
+    let root = tmp.path(percentEncoded: false)
+
+    // Posta: the entitlements file turns it on, ENABLE_APP_SANDBOX stays NO.
+    let fromFile = "    CODE_SIGN_ENTITLEMENTS = Posta/Posta.entitlements\n    ENABLE_APP_SANDBOX = NO\n    SRCROOT = \(root)\n"
+    #expect(Sandbox.isEnabled(buildSettings: fromFile, projectDirectory: URL(filePath: "/nowhere")))
+    #expect(Sandbox.isEnabled(buildSettings: "    ENABLE_APP_SANDBOX = YES\n", projectDirectory: tmp))
+    #expect(!Sandbox.isEnabled(buildSettings: "    ENABLE_APP_SANDBOX = NO\n", projectDirectory: tmp))
+    #expect(!Sandbox.isEnabled(
+      buildSettings: "    CODE_SIGN_ENTITLEMENTS = Missing.entitlements\n", projectDirectory: tmp))
+  }
+
   @Test func checksSigningDetails() throws {
     let identity = "Developer ID Application: Test (TEAM)"
     let good = """
@@ -229,6 +257,13 @@ struct PreflightTests {
     if FileManager.default.fileExists(atPath: gitForm) {
       try Preflight(config: config, runner: fake, environment: [:]).checkTap()
     }
+  }
+
+  @Test func scriptBuildChecksTheSandboxAfterTheBuild() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let result = try Preflight(config: config, runner: runner(), environment: ["SPARKLE_BIN": "/sparkle"])
+      .run(upload: true, generateProject: false)
+    #expect(result.sandbox == .afterBuild)
   }
 
   @Test func sparkleBinForScriptBuildsIsSwiftPMArtifacts() {

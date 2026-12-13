@@ -18,15 +18,7 @@ public struct VersionInfo: Equatable, Sendable {
 
   /// Parses `xcodebuild -showBuildSettings`, taking the first value of each key.
   public static func parse(buildSettings output: String) throws -> VersionInfo {
-    func value(_ key: String) -> String? {
-      for line in output.split(whereSeparator: \.isNewline) {
-        let trimmed = line.drop(while: \.isWhitespace)
-        if trimmed.hasPrefix(key + " = ") {
-          return String(trimmed.dropFirst(key.count + 3)).trimmingCharacters(in: .whitespaces)
-        }
-      }
-      return nil
-    }
+    func value(_ key: String) -> String? { BuildSettings.value(key, in: output) }
     guard let version = value("MARKETING_VERSION"), !version.isEmpty else {
       throw PipelineError.missingBuildSetting("MARKETING_VERSION")
     }
@@ -51,6 +43,50 @@ public struct VersionInfo: Equatable, Sendable {
     return VersionInfo(
       version: try value("CFBundleShortVersionString"), buildNumber: try value("CFBundleVersion"),
       minimumSystemVersion: try value("LSMinimumSystemVersion"))
+  }
+}
+
+public enum BuildSettings {
+  /// The first value of `key` in `xcodebuild -showBuildSettings` output.
+  public static func value(_ key: String, in output: String) -> String? {
+    for line in output.split(whereSeparator: \.isNewline) {
+      let trimmed = line.drop(while: \.isWhitespace)
+      if trimmed.hasPrefix(key + " = ") {
+        return String(trimmed.dropFirst(key.count + 3)).trimmingCharacters(in: .whitespaces)
+      }
+    }
+    return nil
+  }
+}
+
+/// The App Sandbox entitlement, read from the build settings before a build and from the signed
+/// app after it.
+public enum Sandbox {
+  public static let entitlement = "com.apple.security.app-sandbox"
+
+  /// Whether an entitlements property list (XML or binary) turns the App Sandbox on.
+  public static func isEnabled(entitlements data: Data) -> Bool {
+    guard
+      let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+        as? [String: Any]
+    else { return false }
+    return plist[entitlement] as? Bool == true
+  }
+
+  /// Before a build: `ENABLE_APP_SANDBOX = YES`, or the `CODE_SIGN_ENTITLEMENTS` file (relative to
+  /// `SRCROOT`, else to `projectDirectory`) sets the entitlement. Posta sets it in the file and
+  /// leaves `ENABLE_APP_SANDBOX` at `NO`.
+  public static func isEnabled(buildSettings output: String, projectDirectory: URL) -> Bool {
+    if BuildSettings.value("ENABLE_APP_SANDBOX", in: output) == "YES" { return true }
+    guard let file = BuildSettings.value("CODE_SIGN_ENTITLEMENTS", in: output), !file.isEmpty
+    else { return false }
+    let root =
+      BuildSettings.value("SRCROOT", in: output).map { URL(filePath: $0) } ?? projectDirectory
+    let url = file.hasPrefix("/") ? URL(filePath: file) : root.appending(path: file)
+    guard let data = FileManager.default.contents(atPath: url.path(percentEncoded: false)) else {
+      return false
+    }
+    return isEnabled(entitlements: data)
   }
 }
 
@@ -191,6 +227,7 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case tapProblem(String)
   case wrongSigningIdentity(String)
   case noHardenedRuntime
+  case notSandboxed(String)
   case notUniversal([String])
   case versionMismatch(expected: String, inApp: String)
   case notarizationRejected(String)
@@ -226,6 +263,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .wrongSigningIdentity(let identity):
       return "The exported app is not signed with the expected identity: \(identity)"
     case .noHardenedRuntime: return "The exported app is not signed with the hardened runtime."
+    case .notSandboxed(let what):
+      return "\(what) does not turn on the App Sandbox (\(Sandbox.entitlement)). Add it to the app's entitlements, or set \"sandbox\": false in \(AppConfig.fileName) for an app that is unsandboxed by decision."
     case .notUniversal(let missing):
       return "The exported app lacks required architectures. Missing: \(missing.joined(separator: ", "))"
     case .versionMismatch(let expected, let inApp):

@@ -26,6 +26,13 @@ struct ConfigTests {
     #expect(resolved.latestZipName == "Posta-latest.zip")
     #expect(resolved.caskPath.path() == "/Users/test/homebrew-tap/Casks/posta.rb")
     #expect(resolved.makeDMG)
+    #expect(resolved.requireSandbox)
+  }
+
+  @Test func sandboxCanBeTurnedOff() throws {
+    let config = try decode(#"{"app": "Harbor", "build": {"kind": "xcodegen"}, "sandbox": false}"#)
+    let resolved = try ResolvedConfig(config: config, repoRoot: root, defaults: defaults)
+    #expect(!resolved.requireSandbox)
   }
 
   @Test func environmentOverridesConfig() throws {
