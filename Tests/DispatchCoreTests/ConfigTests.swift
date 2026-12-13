@@ -80,6 +80,46 @@ struct ConfigTests {
   }
 }
 
+struct NotaryAuthTests {
+  let config = try! AppConfig.decode(Data(#"{"app": "Posta", "build": {"kind": "xcodeproj"}}"#.utf8))
+  let root = URL(filePath: "/repos/Posta", directoryHint: .isDirectory)
+
+  @Test func profileByDefaultAPIKeyWhenConfigured() throws {
+    #expect(try ResolvedConfig(config: config, repoRoot: root, user: .fixture).notaryAuth == .profile("Posta-notary"))
+
+    var user = UserConfig.fixture
+    user.notaryKey = .init(path: "/keys/AuthKey_ABC.p8", keyID: "ABC", issuer: "iss")
+    let fromConfig = try ResolvedConfig(config: config, repoRoot: root, user: user)
+    #expect(fromConfig.notaryAuth == .apiKey(path: "/keys/AuthKey_ABC.p8", keyID: "ABC", issuer: "iss"))
+    #expect(fromConfig.notaryAuth.arguments == ["--key", "/keys/AuthKey_ABC.p8", "--key-id", "ABC", "--issuer", "iss"])
+
+    let env = ["NOTARY_KEY": "/ci/key.p8", "NOTARY_KEY_ID": "XYZ", "NOTARY_ISSUER": "ci", "SPARKLE_KEY_FILE": "/ci/ed"]
+    let fromEnv = try ResolvedConfig(config: config, repoRoot: root, environment: env, user: user)
+    #expect(fromEnv.notaryAuth == .apiKey(path: "/ci/key.p8", keyID: "XYZ", issuer: "ci"))
+    #expect(fromEnv.sparkleKeyFile?.path() == "/ci/ed")
+  }
+
+  @Test func userConfigReadsTheKeysAndExpandsPaths() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "dispatch-key-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    try """
+      {"signingIdentity": "Developer ID Application: Jane Appleseed (ABCDE12345)", "uploadHost": "h",
+       "uploadRoot": "r", "publicBaseURL": "https://x", "sparkleKeyFile": "~/keys/ed",
+       "notaryKey": {"path": "~/keys/AuthKey.p8", "keyID": "K", "issuer": "I"}}
+      """.write(to: url, atomically: true, encoding: .utf8)
+    let user = try UserConfig.load(
+      environment: [UserConfig.environmentKey: url.path(percentEncoded: false)], home: "/Users/jane")
+    #expect(user.notaryKey == .init(path: "/Users/jane/keys/AuthKey.p8", keyID: "K", issuer: "I"))
+    #expect(user.sparkleKeyFile == "/Users/jane/keys/ed")
+
+    try #"{"signingIdentity": "x (T)", "uploadHost": "h", "uploadRoot": "r", "publicBaseURL": "u", "notaryKey": {"path": "p", "keyId": "K", "issuer": "I"}}"#
+      .write(to: url, atomically: true, encoding: .utf8)
+    #expect(throws: ConfigError.inFile(url.path(percentEncoded: false), .unknownKey("notaryKey.keyId"))) {
+      try UserConfig.load(environment: [UserConfig.environmentKey: url.path(percentEncoded: false)])
+    }
+  }
+}
+
 struct UserConfigTests {
   let config = try! AppConfig.decode(Data(#"{"app": "Posta", "build": {"kind": "xcodeproj"}}"#.utf8))
   let root = URL(filePath: "/repos/Posta", directoryHint: .isDirectory)

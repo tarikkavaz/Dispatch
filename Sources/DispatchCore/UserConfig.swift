@@ -17,10 +17,30 @@ public struct UserConfig: Codable, Equatable, Sendable {
   /// The Homebrew tap checkout whose `Casks/<cask>.rb` a release bumps. `~` is expanded.
   /// Default: none, and releases leave Homebrew alone.
   public var tapDir: String?
+  /// An App Store Connect API key for `notarytool`, instead of each app's Keychain profile. For
+  /// CI, where no Keychain profile exists. Default: none.
+  public var notaryKey: NotaryKey?
+  /// The Sparkle EdDSA private key as a file (`generate_keys -x` exports it), instead of the login
+  /// Keychain. `~` is expanded. Default: none.
+  public var sparkleKeyFile: String?
+
+  public struct NotaryKey: Codable, Equatable, Sendable {
+    /// The `.p8` file. `~` is expanded.
+    public var path: String
+    public var keyID: String
+    public var issuer: String
+
+    public init(path: String, keyID: String, issuer: String) {
+      self.path = path
+      self.keyID = keyID
+      self.issuer = issuer
+    }
+  }
 
   public init(
     signingIdentity: String, teamID: String? = nil, uploadHost: String, uploadRoot: String,
-    publicBaseURL: String, tapDir: String? = nil
+    publicBaseURL: String, tapDir: String? = nil, notaryKey: NotaryKey? = nil,
+    sparkleKeyFile: String? = nil
   ) {
     self.signingIdentity = signingIdentity
     self.teamID = teamID
@@ -28,6 +48,8 @@ public struct UserConfig: Codable, Equatable, Sendable {
     self.uploadRoot = uploadRoot
     self.publicBaseURL = publicBaseURL
     self.tapDir = tapDir
+    self.notaryKey = notaryKey
+    self.sparkleKeyFile = sparkleKeyFile
   }
 
   public static let schemaURL =
@@ -35,7 +57,9 @@ public struct UserConfig: Codable, Equatable, Sendable {
 
   static let keys: Set<String> = [
     "$schema", "signingIdentity", "teamID", "uploadHost", "uploadRoot", "publicBaseURL", "tapDir",
+    "notaryKey", "sparkleKeyFile",
   ]
+  static let notaryKeyKeys: Set<String> = ["path", "keyID", "issuer"]
 
   public static let environmentKey = "DISPATCH_CONFIG"
 
@@ -47,7 +71,7 @@ public struct UserConfig: Codable, Equatable, Sendable {
   }
 
   public static func decode(_ data: Data) throws -> UserConfig {
-    try StrictJSON.decode(data, allowed: keys)
+    try StrictJSON.decode(data, allowed: keys, nested: ["notaryKey": notaryKeyKeys])
   }
 
   public static func load(
@@ -61,6 +85,10 @@ public struct UserConfig: Codable, Equatable, Sendable {
     }
     var config = try ConfigError.in(path) { try decode(data) }
     config.tapDir = config.tapDir.map { expandingTilde($0, home: home) }
+    config.sparkleKeyFile = config.sparkleKeyFile.map { expandingTilde($0, home: home) }
+    if let key = config.notaryKey {
+      config.notaryKey?.path = expandingTilde(key.path, home: home)
+    }
     return config
   }
 

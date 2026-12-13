@@ -1,5 +1,28 @@
 import Foundation
 
+/// How `notarytool` authenticates.
+public enum NotaryAuth: Equatable, Sendable {
+  /// A Keychain profile that `dispatch setup-notary` stored.
+  case profile(String)
+  /// An App Store Connect API key: the `.p8` file, its key ID and the issuer ID.
+  case apiKey(path: String, keyID: String, issuer: String)
+
+  /// The `notarytool` options for this authentication.
+  public var arguments: [String] {
+    switch self {
+    case .profile(let name): ["--keychain-profile", name]
+    case .apiKey(let path, let keyID, let issuer): ["--key", path, "--key-id", keyID, "--issuer", issuer]
+    }
+  }
+
+  public var summary: String {
+    switch self {
+    case .profile(let name): "Keychain profile \(name)"
+    case .apiKey(let path, let keyID, _): "API key \(keyID) (\(path))"
+    }
+  }
+}
+
 /// `dispatch.json` and the user config, with every default filled in and absolute paths. Environment variables with the
 /// names the release scripts used still override the matching values.
 public struct ResolvedConfig: Equatable, Sendable {
@@ -18,6 +41,10 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var teamID: String
   public var signingIdentity: String
   public var notaryProfile: String
+  /// The API key when one is configured, else the Keychain profile.
+  public var notaryAuth: NotaryAuth
+  /// The Sparkle private key file, when the key is not in the Keychain.
+  public var sparkleKeyFile: URL?
 
   public var uploadTarget: String
   public var downloadURLPrefix: String
@@ -36,7 +63,8 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var caskPath: URL?
 
   public static let environmentKeys = [
-    "NOTARY_PROFILE", "UPLOAD_TARGET", "FEED_URL", "APPCAST_URL", "DOWNLOAD_URL_PREFIX", "TAP_DIR",
+    "NOTARY_PROFILE", "NOTARY_KEY", "NOTARY_KEY_ID", "NOTARY_ISSUER", "SPARKLE_KEY_FILE",
+    "UPLOAD_TARGET", "FEED_URL", "APPCAST_URL", "DOWNLOAD_URL_PREFIX", "TAP_DIR",
   ]
 
   public init(
@@ -82,6 +110,14 @@ public struct ResolvedConfig: Equatable, Sendable {
     teamID = try user.resolvedTeamID()
     signingIdentity = user.signingIdentity
     notaryProfile = env("NOTARY_PROFILE") ?? config.notaryProfile ?? "\(app)-notary"
+    if let key = env("NOTARY_KEY"), let keyID = env("NOTARY_KEY_ID"), let issuer = env("NOTARY_ISSUER") {
+      notaryAuth = .apiKey(path: key, keyID: keyID, issuer: issuer)
+    } else if let key = user.notaryKey {
+      notaryAuth = .apiKey(path: key.path, keyID: key.keyID, issuer: key.issuer)
+    } else {
+      notaryAuth = .profile(notaryProfile)
+    }
+    sparkleKeyFile = (env("SPARKLE_KEY_FILE") ?? user.sparkleKeyFile).map { URL(filePath: $0) }
 
     let folder = config.feedFolder ?? app.lowercased()
     let base = user.publicBaseURL.trimmingSuffix("/")

@@ -17,6 +17,18 @@
     "uploadHost": { "type": "string", "description": "SSH host or ~/.ssh/config alias rsync uploads to." },
     "uploadRoot": { "type": "string", "description": "Folder on the upload host that holds one folder per app." },
     "publicBaseURL": { "type": "string", "format": "uri", "description": "Public address of uploadRoot." },
-    "tapDir": { "type": "string", "description": "Homebrew tap checkout whose casks releases bump. ~ is expanded. Default: none." }
+    "tapDir": { "type": "string", "description": "Homebrew tap checkout whose casks releases bump. ~ is expanded. Default: none." },
+    "notaryKey": {
+      "type": "object",
+      "description": "App Store Connect API key for notarytool, instead of each app's Keychain profile (for CI).",
+      "additionalProperties": false,
+      "required": ["path", "keyID", "issuer"],
+      "properties": {
+        "path": { "type": "string", "description": "The AuthKey_<id>.p8 file. ~ is expanded." },
+        "keyID": { "type": "string", "description": "The key ID." },
+        "issuer": { "type": "string", "description": "The issuer ID (UUID)." }
+      }
+    },
+    "sparkleKeyFile": { "type": "string", "description": "Sparkle EdDSA private key file (generate_keys -x), instead of the login Keychain. ~ is expanded." }
   }
 }

@@ -240,6 +240,40 @@ struct PreflightTests {
     #expect(result.sparkleBin?.path() == "/sparkle")
   }
 
+  @Test func apiKeyAndSparkleKeyFileAreChecked() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    let keyFile = tmp.appending(path: "AuthKey.p8")
+    var user = UserConfig.fixture
+    user.notaryKey = .init(path: keyFile.path(percentEncoded: false), keyID: "K", issuer: "I")
+    user.sparkleKeyFile = tmp.appending(path: "ed-key").path(percentEncoded: false)
+    let app = AppConfig(
+      app: "Demo", build: .init(kind: .script, command: "true", appPath: "build/Demo.app", infoPlist: "Info.plist"))
+    let resolved = try ResolvedConfig(
+      config: app, repoRoot: config.repoRoot,
+      environment: ["TAP_DIR": config.tapDir!.path(percentEncoded: false)], user: user)
+    let env = ["SPARKLE_BIN": "/sparkle"]
+
+    #expect(throws: PipelineError.notFound(keyFile.path(percentEncoded: false))) {
+      try Preflight(config: resolved, runner: runner(), environment: env).run(upload: true, generateProject: false)
+    }
+    try Data("k".utf8).write(to: keyFile)
+    #expect(throws: PipelineError.notFound(user.sparkleKeyFile!)) {
+      try Preflight(config: resolved, runner: runner(), environment: env).run(upload: true, generateProject: false)
+    }
+    try Data("e".utf8).write(to: URL(filePath: user.sparkleKeyFile!))
+    let fake = runner()
+    _ = try Preflight(config: resolved, runner: fake, environment: env).run(upload: true, generateProject: false)
+    let history = try #require(fake.calls.first { $0.contains("history") })
+    #expect(history.contains("--key") && history.contains("K") && !history.contains("--keychain-profile"))
+    #expect(!fake.calls.contains { $0.first?.hasSuffix("generate_keys") == true })
+
+    let rejected = runner()
+    rejected.responses["xcrun notarytool"] = CommandResult(status: 1)
+    #expect(throws: PipelineError.notaryKeyInvalid("K")) {
+      try Preflight(config: resolved, runner: rejected, environment: env).run(upload: true, generateProject: false)
+    }
+  }
+
   @Test func withoutSparkleNoToolsOrKeyAreNeeded() throws {
     defer { try? FileManager.default.removeItem(at: tmp) }
     let app = AppConfig(

@@ -62,6 +62,8 @@ Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPAT
 | `uploadRoot` | required | Folder on that host with one folder per app |
 | `publicBaseURL` | required | Public address of `uploadRoot` |
 | `tapDir` | none | Homebrew tap checkout; without it releases leave Homebrew alone. `~` is expanded |
+| `notaryKey` | none | App Store Connect API key `{ "path": "~/keys/AuthKey_X.p8", "keyID": "...", "issuer": "..." }` for `notarytool`, instead of each app's Keychain profile |
+| `sparkleKeyFile` | none | Sparkle private key file (`generate_keys -x` exports it), instead of the login Keychain |
 
 Unknown keys are an error. Without the file, every command except `setup` stops and points to `dispatch setup`.
 
@@ -172,7 +174,7 @@ Xcode builds export with `scripts/ExportOptions.plist` (`build.exportOptions` ch
 
 ### Overrides
 
-These environment variables override the matching values: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`.
+These environment variables override the matching values: `NOTARY_PROFILE`, `UPLOAD_TARGET`, `FEED_URL`, `APPCAST_URL`, `DOWNLOAD_URL_PREFIX`, `TAP_DIR`, `SPARKLE_BIN`, `SPARKLE_KEY_FILE`. `NOTARY_KEY`, `NOTARY_KEY_ID` and `NOTARY_ISSUER`, all three set, notarize with that API key.
 
 `--config <file>` reads another config file instead of the repository's `dispatch.json`, for trying Dispatch on an app before committing a config to it.
 

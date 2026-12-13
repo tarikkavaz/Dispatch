@@ -175,7 +175,10 @@ extension DispatchCommand {
       case .afterBuild: print("App Sandbox: required, checked after the build")
       }
       print("Signing identity: \(config.signingIdentity)")
-      print("Notary profile: \(config.notaryProfile)")
+      print("Notarization: \(config.notaryAuth.summary)")
+      if let keyFile = config.sparkleKeyFile {
+        print("Sparkle key: \(keyFile.path(percentEncoded: false))")
+      }
       print("Sparkle tools: \(result.sparkleBin?.path(percentEncoded: false) ?? "not used (\"sparkle\": false)")")
       print("Upload target: \(config.uploadTarget)")
       print("Appcast: \(config.appcastURL ?? "none, latest.json is the release record")")
