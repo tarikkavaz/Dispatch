@@ -10,10 +10,13 @@ struct DispatchCommand: ParsableCommand {
     discussion: "Run it from the root of an app repository that holds a dispatch.json.",
     version: DispatchVersion.current,
     subcommands: [
-      Setup.self, Init.self, Check.self, SetupNotary.self, Release.self, Publish.self,
+      Setup.self, Init.self, Check.self, SetupNotary.self, Cask.self, Bump.self, Release.self,
+      Publish.self,
     ]
   )
 }
+
+extension VersionBump.Part: ExpressibleByArgument {}
 
 /// Options every subcommand that works on an app repository shares.
 struct RepoOptions: ParsableArguments {
@@ -219,13 +222,77 @@ extension DispatchCommand {
     var noDmg = false
     @Flag(help: "Do not reveal the final ZIP in Finder at the end.")
     var noReveal = false
+    @Flag(help: "Push the tap after the cask commit.")
+    var pushTap = false
+    @Flag(help: "Tag the released commit v<version> and push the tag.")
+    var tag = false
 
     func run() throws {
       let config = try repo.resolvedConfig()
       let options = ReleaseOptions(
         allowDirty: allowDirty, upload: !noUpload, resume: resume, dmg: !noDmg,
-        reveal: !noReveal)
+        reveal: !noReveal, pushTap: pushTap, tag: tag)
       _ = try ReleasePipeline(config: config).run(options)
+    }
+  }
+
+  struct Bump: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Raise the version and build number and add the changelog heading.",
+      discussion: """
+        Edits project.yml, project.pbxproj or the Info.plist, and CHANGELOG.md. Commits nothing: \
+        write the changelog bullets, review, commit, then run `dispatch release`.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Argument(help: "major, minor, patch, or build (the build number only).")
+    var part: VersionBump.Part = .patch
+    @Option(help: "Set this marketing version instead of computing it.")
+    var version: String?
+    @Option(help: "Set this build number instead of adding one.")
+    var build: String?
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      let result = try VersionBumper(config: config).run(part: part, version: version, build: build)
+      print("\(config.appName): \(result.oldVersion) (\(result.oldBuild)) -> \(result.version) (\(result.build))")
+      print("Edited: \(result.edited.joined(separator: ", "))")
+      if !result.otherMentions.isEmpty {
+        print("These tracked files still contain \(result.oldVersion); check whether they need it too:")
+        for file in result.otherMentions { print("  \(file)") }
+      }
+      print("Next: write the bullets under ## [\(result.version)] in CHANGELOG.md, commit, then `dispatch release`.")
+    }
+  }
+
+  struct Cask: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      abstract: "Write a new Homebrew cask for the app into the tap.",
+      discussion: """
+        For an app the tap has no cask for yet. Version and sha256 are placeholders: the first \
+        `dispatch release` fills them in and commits the file. Review the zap paths first.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Option(help: "One-line description of the app, for `desc`.")
+    var desc: String
+    @Option(help: "The app's web page. Default: its download folder.")
+    var homepage: String?
+    @Flag(help: "Print the cask instead of writing it.")
+    var print = false
+    @Flag(help: "Replace an existing cask.")
+    var force = false
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      let creator = CaskCreator(config: config)
+      let template = try creator.template(description: desc, homepage: homepage)
+      if self.print {
+        Swift.print(template.render(), terminator: "")
+        return
+      }
+      let path = try creator.write(template, force: force).path(percentEncoded: false)
+      Swift.print("Wrote \(path). Check it with `brew style`, then the next `dispatch release` fills in version and sha256 and commits it.")
     }
   }
 

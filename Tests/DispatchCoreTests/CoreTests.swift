@@ -121,6 +121,31 @@ struct FeedTests {
   }
 }
 
+struct CaskTemplateTests {
+  @Test func rendersACaskThatTheEditorCanUpdate() throws {
+    let template = CaskTemplate(
+      token: "demo", appName: "Demo", version: "1.0.0", downloadURLPrefix: "https://dl.example.com/demo/",
+      description: "Says \"hi\"", homepage: "https://example.com/", bundleID: "com.example.demo",
+      macOS: ":sonoma", autoUpdates: true, sandboxed: true)
+    let text = template.render()
+    #expect(text.hasPrefix("cask \"demo\" do\n  version \"1.0.0\"\n"))
+    #expect(text.contains(#"url "https://dl.example.com/demo/Demo-#{version}.zip""#))
+    #expect(text.contains(#"desc "Says \"hi\"""#))
+    #expect(text.contains("  auto_updates true\n  depends_on macos: :sonoma\n"))
+    #expect(text.contains(#""~/Library/Containers/com.example.demo","#))
+    let updated = try CaskEditor.update(
+      text, version: "1.0.1", sha256: String(repeating: "a", count: 64), macOS: ":sequoia")
+    #expect(updated.contains("version \"1.0.1\"") && updated.contains("depends_on macos: :sequoia"))
+
+    var plain = template
+    plain.autoUpdates = false
+    plain.sandboxed = false
+    let other = plain.render()
+    #expect(!other.contains("auto_updates") && !other.contains("Containers"))
+    #expect(other.contains("\n\n  depends_on macos: :sonoma\n"))
+  }
+}
+
 struct CaskTests {
   let sha = String(repeating: "a", count: 64)
   let cask = """

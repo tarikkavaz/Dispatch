@@ -7,16 +7,22 @@ public struct ReleaseOptions: Sendable {
   public var dmg = true
   /// Reveal the final ZIP in Finder at the end.
   public var reveal = true
+  /// Push the tap after the cask commit.
+  public var pushTap = false
+  /// Tag the released commit `v<version>` and push the tag.
+  public var tag = false
 
   public init(
     allowDirty: Bool = false, upload: Bool = true, resume: Bool = false, dmg: Bool = true,
-    reveal: Bool = true
+    reveal: Bool = true, pushTap: Bool = false, tag: Bool = false
   ) {
     self.allowDirty = allowDirty
     self.upload = upload
     self.resume = resume
     self.dmg = dmg
     self.reveal = reveal
+    self.pushTap = pushTap
+    self.tag = tag
   }
 }
 
@@ -33,6 +39,8 @@ public struct ReleaseOutput: Sendable {
   public var bundle: BundleInfo
   public var uploaded: Bool
   public var caskUpdated: Bool
+  public var tapPushed = false
+  public var tagged = false
 }
 
 /// Build, verify, notarize, staple and package one release, write `latest.json` and the appcast,
@@ -124,6 +132,8 @@ public struct ReleasePipeline: Sendable {
     let dmg = makeDMG ? try buildDMG(appURL: appURL, releaseDir: releaseDir, version: info.version) : nil
 
     var caskUpdated = false
+    var tapPushed = false
+    var tagged = false
     if options.upload {
       try publisher.upload(
         zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast,
@@ -131,13 +141,15 @@ public struct ReleasePipeline: Sendable {
       if let dmg { publisher.uploadDMG(dmg, version: info.version) }
       caskUpdated = try publisher.bumpCask(
         version: info.version, sha256: sha, macOS: preflight.macOSSymbol)
+      if options.pushTap && caskUpdated { tapPushed = publisher.pushTap() }
+      if options.tag { tagged = publisher.tagRelease(version: info.version) }
     }
 
     cleanUpLaunchServices()
     let output = ReleaseOutput(
       releaseDirectory: releaseDir, app: appURL, finalZip: finalZip, uploadZip: uploadZip,
       sha256: sha, latestJSON: feeds.latestJSON, appcast: feeds.appcast, dmg: dmg, bundle: bundle,
-      uploaded: options.upload, caskUpdated: caskUpdated)
+      uploaded: options.upload, caskUpdated: caskUpdated, tapPushed: tapPushed, tagged: tagged)
     printSummary(output, info: info)
     if options.reveal { _ = try? runner.run("open", ["-R", path(finalZip)], mode: .silent) }
     return output
@@ -358,8 +370,12 @@ public struct ReleasePipeline: Sendable {
       Console.info("Nothing uploaded and the cask left alone (--no-upload).")
     }
     if output.caskUpdated, let tapDir = config.tapDir {
-      Console.info("Cask updated and committed. Push the tap: git -C \(path(tapDir)) push")
+      Console.info(
+        output.tapPushed
+          ? "Cask updated, committed and pushed."
+          : "Cask updated and committed. Push the tap: git -C \(path(tapDir)) push")
     }
+    if output.tagged { Console.info("Tagged v\(info.version) and pushed the tag.") }
   }
 
   private func path(_ url: URL) -> String { url.path(percentEncoded: false) }
