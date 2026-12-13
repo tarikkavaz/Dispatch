@@ -135,10 +135,19 @@ public struct ReleasePipeline: Sendable {
     var tapPushed = false
     var tagged = false
     if options.upload {
-      try publisher.upload(
-        zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast,
-        version: info.version, bundleVersion: bundle.bundleVersion)
-      if let dmg { publisher.uploadDMG(dmg, version: info.version) }
+      if config.githubRepo != nil {
+        let notes = try Changelog(contentsOf: config.changelogPath).section(for: info.version)?
+          .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        try publisher.publishGitHubRelease(
+          zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast, dmg: dmg,
+          version: info.version, bundleVersion: bundle.bundleVersion, notes: notes,
+          releaseDir: releaseDir)
+      } else {
+        try publisher.upload(
+          zip: uploadZip, latestJSON: feeds.latestJSON, appcast: feeds.appcast,
+          version: info.version, bundleVersion: bundle.bundleVersion)
+        if let dmg { publisher.uploadDMG(dmg, version: info.version) }
+      }
       caskUpdated = try publisher.bumpCask(
         version: info.version, sha256: sha, macOS: preflight.macOSSymbol)
       if options.pushTap && caskUpdated { tapPushed = publisher.pushTap() }
@@ -317,7 +326,7 @@ public struct ReleasePipeline: Sendable {
   ) throws -> (latestJSON: URL?, appcast: URL?) {
     Console.step(sparkleBin == nil ? "Writing latest.json" : "Writing latest.json and appcast.xml")
     let changelog = try Changelog(contentsOf: config.changelogPath)
-    let downloadURL = config.downloadURLPrefix + uploadZip.lastPathComponent
+    let downloadURL = config.downloadURL(for: uploadZip.lastPathComponent, version: info.version)
     var latestURL: URL?
     if config.feedURL != nil {
       let url = releaseDir.appending(path: "latest.json")

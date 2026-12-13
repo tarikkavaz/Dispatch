@@ -5,7 +5,7 @@
   "description": "~/.config/dispatch/config.json: values shared by all apps of one developer.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["signingIdentity", "uploadHost", "uploadRoot", "publicBaseURL"],
+  "required": ["signingIdentity"],
   "properties": {
     "$schema": { "type": "string" },
     "signingIdentity": {

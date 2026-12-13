@@ -257,6 +257,8 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case wrongSigningIdentity(String)
   case noHardenedRuntime
   case notSandboxed(String)
+  case githubReleasePublished(String)
+  case githubUnavailable(String)
   case noBundleExecutable(String)
   case notUniversal([String])
   case versionMismatch(expected: String, inApp: String)
@@ -297,6 +299,10 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
     case .noHardenedRuntime: return "The exported app is not signed with the hardened runtime."
     case .noBundleExecutable(let path):
       return "\(path) has no CFBundleExecutable. Add it with the value $(EXECUTABLE_NAME) (the executable's name for a script build); the release reads it after the export."
+    case .githubReleasePublished(let tag):
+      return "The GitHub release \(tag) is already published. Raise the version: a published version never gets new bytes."
+    case .githubUnavailable(let repo):
+      return "gh cannot reach \(repo). Sign in with `gh auth login` and check the repository name in dispatch.json."
     case .notSandboxed(let what):
       return "\(what) does not turn on the App Sandbox (\(Sandbox.entitlement)). Add it to the app's entitlements, or set \"sandbox\": false in \(AppConfig.fileName) for an app that is unsandboxed by decision."
     case .notUniversal(let missing):

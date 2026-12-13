@@ -147,6 +147,86 @@ struct PublisherTests {
   }
 }
 
+struct GitHubReleaseTests {
+  let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-gh-\(UUID().uuidString)")
+
+  func config() throws -> ResolvedConfig {
+    try ResolvedConfig(
+      config: AppConfig(app: "Demo", build: .init(kind: .xcodeproj), github: "jane/demo"),
+      repoRoot: tmp, user: UserConfig(signingIdentity: "Developer ID Application: Jane (ABCDE12345)"))
+  }
+
+  @Test func addressesPointAtTheRelease() throws {
+    let c = try config()
+    #expect(c.appcastURL == "https://github.com/jane/demo/releases/latest/download/appcast.xml")
+    #expect(c.feedURL == "https://github.com/jane/demo/releases/latest/download/latest.json")
+    #expect(c.downloadURL(for: "Demo-1.2.0.zip", version: "1.2.0")
+      == "https://github.com/jane/demo/releases/download/v1.2.0/Demo-1.2.0.zip")
+    #expect(c.latestURL(for: "Demo-latest.zip") == "https://github.com/jane/demo/releases/latest/download/Demo-latest.zip")
+    #expect(c.caskURLTemplate == "https://github.com/jane/demo/releases/download/v#{version}/Demo-#{version}.zip")
+    #expect(throws: ConfigError.noUploadServer) {
+      try ResolvedConfig(
+        config: AppConfig(app: "Demo", build: .init(kind: .xcodeproj)), repoRoot: tmp,
+        user: UserConfig(signingIdentity: "Developer ID Application: Jane (ABCDE12345)"))
+    }
+    #expect(throws: ConfigError.self) {
+      try ResolvedConfig(
+        config: AppConfig(app: "Demo", build: .init(kind: .xcodeproj), github: "not a repo"), repoRoot: tmp,
+        user: .fixture)
+    }
+  }
+
+  @Test func draftsUploadsPublishesThenReadsBack() throws {
+    defer { try? FileManager.default.removeItem(at: tmp) }
+    try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    let zip = tmp.appending(path: "Demo-1.2.0.zip")
+    let dmg = tmp.appending(path: "Demo-1.2.0.dmg")
+    let latest = tmp.appending(path: "latest.json")
+    let appcast = tmp.appending(path: "appcast.xml")
+    try Data("z".utf8).write(to: zip)
+    try Data("d".utf8).write(to: dmg)
+    try LatestJSON(version: "1.2.0", notes: "n").encoded().write(to: latest)
+    try Data(PublisherTests.appcast(short: "1.2.0", bundle: "52").utf8).write(to: appcast)
+
+    let runner = FakeRunner()
+    nonisolated(unsafe) var published = false
+    runner.handler = { args in
+      switch (args[0], args.count > 1 ? args[1] : "") {
+      case ("gh", "release") where args[2] == "view": return CommandResult(status: 1)
+      case ("gh", "release") where args[2] == "edit": published = true; return CommandResult(status: 0)
+      case ("git", _): return CommandResult(status: 0, output: "abc123\n")
+      case ("curl", _) where published:
+        let body = args.last!.hasSuffix("latest.json")
+          ? #"{"notes":"n","version":"1.2.0"}"# : PublisherTests.appcast(short: "1.2.0", bundle: "52")
+        return CommandResult(status: 0, output: body)
+      case ("curl", _): return CommandResult(status: 22)
+      default: return nil
+      }
+    }
+    try Publisher(config: try config(), runner: runner).publishGitHubRelease(
+      zip: zip, latestJSON: latest, appcast: appcast, dmg: dmg, version: "1.2.0", bundleVersion: "52",
+      notes: "- n", releaseDir: tmp, retryDelay: 0)
+
+    let gh = runner.calls.filter { $0[0] == "gh" }.map { $0[2] }
+    #expect(gh == ["view", "create", "upload", "edit"])
+    let create = try #require(runner.calls.first { $0.count > 2 && $0[2] == "create" })
+    #expect(create.contains("--draft") && create.contains("abc123") && create.contains("v1.2.0"))
+    let upload = try #require(runner.calls.first { $0.count > 2 && $0[2] == "upload" })
+    #expect(upload.suffix(6).map { URL(filePath: $0).lastPathComponent }
+      == ["Demo-1.2.0.zip", "Demo-latest.zip", "Demo-latest.dmg", "Demo-1.2.0.dmg", "latest.json", "appcast.xml"])
+  }
+
+  @Test func refusesAPublishedRelease() throws {
+    let runner = FakeRunner()
+    runner.responses["gh release"] = CommandResult(status: 0, output: "false\n")
+    #expect(throws: PipelineError.githubReleasePublished("v1.0.0")) {
+      try Publisher(config: try config(), runner: runner).publishGitHubRelease(
+        zip: tmp, latestJSON: nil, appcast: nil, dmg: nil, version: "1.0.0", bundleVersion: "1",
+        notes: "", releaseDir: tmp, retryDelay: 0)
+    }
+  }
+}
+
 struct DMGTests {
   func setUp() throws -> (tmp: URL, app: URL, config: ResolvedConfig) {
     let tmp = FileManager.default.temporaryDirectory.appending(path: "dispatch-dmg-\(UUID().uuidString)")

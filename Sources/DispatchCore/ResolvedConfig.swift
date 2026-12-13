@@ -46,7 +46,12 @@ public struct ResolvedConfig: Equatable, Sendable {
   /// The Sparkle private key file, when the key is not in the Keychain.
   public var sparkleKeyFile: URL?
 
+  /// `owner/repo` when the app publishes to GitHub Releases instead of the rsync server.
+  public var githubRepo: String?
+  /// The rsync destination, or a description of the GitHub repository.
   public var uploadTarget: String
+  /// The address versioned files are served under, for the rsync server. GitHub Releases use
+  /// `downloadURL(for:version:)`, which puts the version in the path.
   public var downloadURLPrefix: String
   public var feedURL: String?
   /// Nil for an app without Sparkle (`"sparkle": false`); `latest.json` is then the release record.
@@ -120,12 +125,27 @@ public struct ResolvedConfig: Equatable, Sendable {
     sparkleKeyFile = (env("SPARKLE_KEY_FILE") ?? user.sparkleKeyFile).map { URL(filePath: $0) }
 
     let folder = config.feedFolder ?? app.lowercased()
-    let base = user.publicBaseURL.trimmingSuffix("/")
-    let root = user.uploadRoot.trimmingSuffix("/")
-    let publicFolder = "\(base)/\(folder)/"
-    uploadTarget =
-      env("UPLOAD_TARGET") ?? "\(user.uploadHost):\(root.isEmpty ? "" : root + "/")\(folder)/"
-    downloadURLPrefix = env("DOWNLOAD_URL_PREFIX") ?? publicFolder
+    let publicFolder: String
+    if let repo = config.github {
+      guard repo.wholeMatch(of: /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/) != nil else {
+        throw ConfigError.invalidValue("github", "expected owner/repo, got \(repo)")
+      }
+      githubRepo = repo
+      uploadTarget = "GitHub Releases of \(repo)"
+      publicFolder = "https://github.com/\(repo)/releases/latest/download/"
+      downloadURLPrefix = "https://github.com/\(repo)/releases/download/"
+    } else {
+      guard let host = user.uploadHost, let uploadRoot = user.uploadRoot,
+        let publicBase = user.publicBaseURL
+      else { throw ConfigError.noUploadServer }
+      let base = publicBase.trimmingSuffix("/")
+      let root = uploadRoot.trimmingSuffix("/")
+      githubRepo = nil
+      publicFolder = "\(base)/\(folder)/"
+      uploadTarget =
+        env("UPLOAD_TARGET") ?? "\(host):\(root.isEmpty ? "" : root + "/")\(folder)/"
+      downloadURLPrefix = env("DOWNLOAD_URL_PREFIX") ?? publicFolder
+    }
     feedURL = (config.latestJSON ?? true) ? (env("FEED_URL") ?? publicFolder + "latest.json") : nil
     let sparkle = config.sparkle ?? true
     guard sparkle || feedURL != nil else { throw ConfigError.noReleaseRecord }
@@ -140,5 +160,23 @@ public struct ResolvedConfig: Equatable, Sendable {
     tapDir = tap.map { URL(filePath: $0, relativeTo: repoRoot).standardizedFileURL }
     caskToken = config.cask ?? app.lowercased()
     caskPath = tapDir?.appending(path: "Casks/\(caskToken).rb")
+  }
+
+  /// Where a versioned file of `version` is downloaded from.
+  public func downloadURL(for name: String, version: String) -> String {
+    githubRepo == nil ? downloadURLPrefix + name : downloadURLPrefix + "v\(version)/\(name)"
+  }
+
+  /// Where the newest copy of a file is served: the server folder, or GitHub's
+  /// `releases/latest/download`, which redirects to the newest published release.
+  public func latestURL(for name: String) -> String {
+    githubRepo.map { "https://github.com/\($0)/releases/latest/download/\(name)" }
+      ?? downloadURLPrefix + name
+  }
+
+  /// The cask's `url` line, with Homebrew's `#{version}`.
+  public var caskURLTemplate: String {
+    let zip = "\(appName)-#{version}.zip"
+    return githubRepo == nil ? downloadURLPrefix + zip : downloadURLPrefix + "v#{version}/\(zip)"
   }
 }
