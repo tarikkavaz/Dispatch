@@ -5,10 +5,12 @@ One release CLI for Mac apps distributed outside the App Store: archive, sign, n
 ## Install
 
 ```sh
-sh scripts/install.sh
+curl -fsSL https://raw.githubusercontent.com/tarikkavaz/Dispatch/master/scripts/bootstrap.sh | sh
 ```
 
-It builds a release binary, links it to `~/.local/bin/dispatch` (`BIN_DIR` changes the folder) and runs `dispatch setup` when there is no user config yet. Run it again after a pull to rebuild.
+It downloads the source (no Git clone) to `~/.local/share/dispatch`, builds a release binary, installs it as `~/.local/bin/dispatch` and runs `dispatch setup` when there is no user config yet. Run it again to update; the build cache and the user config are kept. `DISPATCH_REF` picks a branch or tag, `BIN_DIR` and `DISPATCH_HOME` change the folders. It needs Xcode or the command-line tools.
+
+From a clone, `sh scripts/install.sh` builds the clone instead and links `~/.local/bin/dispatch` to it, which suits working on Dispatch itself. Run it again after a pull.
 
 ## User config
 
