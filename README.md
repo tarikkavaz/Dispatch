@@ -81,15 +81,21 @@ Run from the root of an app repository that holds a `dispatch.json`:
 ```sh
 dispatch setup                       # once per Mac: the user config
 dispatch init                        # write dispatch.json (--print to preview)
+dispatch bump [major|minor|patch]    # raise version and build, add the changelog heading
 dispatch check                       # prerequisites, builds nothing
 dispatch setup-notary <apple-id>     # once per app and Mac
 dispatch release                     # the full pipeline
 dispatch release --no-upload         # build and package only
 dispatch release --resume            # continue at notarization
+dispatch release --push-tap --tag    # also push the tap and tag v<version>
 dispatch publish                     # publish an already built release folder
 ```
 
 `dispatch publish` uploads the newest release folder of the current version (or `--release <folder>`) without building again. It finishes a release that stopped during the upload, or publishes one built with `release --no-upload`. It compares the folder's appcast with the served one: same version and signature means the feeds are out and only the latest copies, the DMG and the cask are done; same version with another signature, or a newer version, is refused. Running it twice is safe.
+
+`dispatch bump` raises the marketing version (`patch` is the default; `major`, `minor` and `patch` zero the parts after them, `build` keeps it) and adds one to the build number, in `project.yml`, `project.pbxproj` or the `script` build's Info.plist, and adds `## [<version>] - <date>` to the changelog (entries under `## [Unreleased]` move into it). `--version` and `--build` set exact values, for example for a four-part version. It commits nothing, regenerates an XcodeGen project, and lists other tracked files that still contain the old version. The new section has no bullets, so `check` fails until the notes are written.
+
+`release --push-tap` pushes the tap after the cask commit, `--tag` tags the released commit `v<version>` and pushes the tag. Both only warn when they fail: the release is already out.
 
 ## dispatch.json
 

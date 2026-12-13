@@ -15,13 +15,12 @@ Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in 
 ## Release steps
 
 1. Start from a clean, up-to-date default branch with the changes merged.
-2. Raise the version: the marketing version (`MARKETING_VERSION`, or `CFBundleShortVersionString` for a `script` build) and the build number (`CURRENT_PROJECT_VERSION` or `CFBundleVersion`). Sparkle compares `CFBundleVersion`, so it must be higher than the served one.
-3. Add a `## [<version>] - <YYYY-MM-DD>` section to `CHANGELOG.md` with plain bullets for the people using the app. Sparkle shows the whole section; the first bullet is the one-line note in `latest.json`, so put the most important change first. Commit the bump and the changelog.
-4. XcodeGen project: run `xcodegen generate` after the bump. `dispatch check` reads the generated project and only generates it when it is missing, so a stale project reports the old version.
+2. Run `dispatch bump` (`patch` by default; `minor`, `major`, or `--version x.y.z --build n` for exact values). It raises the marketing version and the build number, regenerates an XcodeGen project, and adds an empty `## [<version>] - <date>` heading to `CHANGELOG.md`. Sparkle compares `CFBundleVersion`, so the build number must grow. If it lists other files that still contain the old version, update the ones that must match (a version constant in code, for example).
+3. Write plain bullets under the new heading for the people using the app. Sparkle shows the whole section; the first bullet is the one-line note in `latest.json`, so put the most important change first. Commit the bump and the changelog.
+4. Without `dispatch bump`, edit the versions by hand, and for an XcodeGen project run `xcodegen generate` afterwards: `dispatch check` reads the generated project, so a stale one reports the old version.
 5. Run `dispatch check`. It must print "Release prerequisites are ready." and the expected version.
 6. Run `dispatch release --no-reveal` as a background or long-running command. Notarization takes minutes and twice (app and DMG); a shell with a short timeout kills it halfway. Do not run it through a mode that times out.
-7. When it finishes, read its summary. If it says the cask was committed, push the tap with the command it prints (`git -C <tap> push`): until then Homebrew still serves the old version.
-8. Tag the release commit and push it if the project tags releases: `git tag v<version> && git push origin v<version>`.
+7. Pass `--push-tap --tag` to step 6 to push the tap and tag `v<version>` in the same run. Otherwise read the summary: if the cask was committed, push the tap with the command it prints (`git -C <tap> push`), because until then Homebrew still serves the old version; then tag if the project tags releases (`git tag v<version> && git push origin v<version>`).
 
 `dispatch release --no-upload` builds and packages everything without publishing, for a trial run. `dispatch publish` publishes that folder later.
 

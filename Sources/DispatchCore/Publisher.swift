@@ -140,6 +140,43 @@ public struct Publisher: Sendable {
     return true
   }
 
+  /// Pushes the tap after the cask commit. Only warns on failure: the release is out, and the push
+  /// can be repeated by hand.
+  public func pushTap() -> Bool {
+    guard let tapDir = config.tapDir else { return false }
+    Console.step("Pushing the tap")
+    let result = try? runner.run("git", ["-C", path(tapDir), "push"], mode: .stream)
+    guard result?.succeeded == true else {
+      Console.warn("Tap push failed. Push it by hand: git -C \(path(tapDir)) push")
+      return false
+    }
+    return true
+  }
+
+  /// Tags the released commit `v<version>` and pushes the tag. Skips an existing tag; only warns
+  /// on failure.
+  public func tagRelease(version: String) -> Bool {
+    let repo = path(config.repoRoot)
+    let tag = "v\(version)"
+    let exists = try? runner.run(
+      "git", ["-C", repo, "rev-parse", "-q", "--verify", "refs/tags/\(tag)"], mode: .silent)
+    if exists?.succeeded == true {
+      Console.warn("Tag \(tag) already exists, not tagging.")
+      return false
+    }
+    Console.step("Tagging \(tag)")
+    let created = try? runner.run(
+      "git", ["-C", repo, "tag", "-a", tag, "-m", "\(config.appName) \(version)"])
+    let pushed =
+      created?.succeeded == true
+      ? try? runner.run("git", ["-C", repo, "push", "origin", tag], mode: .stream) : nil
+    guard pushed?.succeeded == true else {
+      Console.warn("Tagging failed. Tag by hand: git tag \(tag) && git push origin \(tag)")
+      return false
+    }
+    return true
+  }
+
   /// The alias sets a RemoteCommand and asks for a terminal; neither suits rsync.
   static let ssh = "ssh -o RemoteCommand=none -o RequestTTY=no"
 
