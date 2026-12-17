@@ -271,6 +271,9 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
   case servedMismatch(url: String, served: String?, expected: String)
   case appcastDoesNotMatchZip(String)
   case otherBytesServed(String)
+  case appStoreNotConfigured
+  case appStoreKeyMissing
+  case updaterInStoreBuild([String])
 
   public var description: String {
     switch self {
@@ -324,6 +327,12 @@ public enum PipelineError: Error, Equatable, CustomStringConvertible {
       return "The appcast in the release folder does not describe \(zip) (length differs). Build the release again."
     case .otherBytesServed(let version):
       return "The appcast serves \(version) with a different signature: other bytes of this version are already out. Raise the version and release again."
+    case .appStoreNotConfigured:
+      return "\(AppConfig.fileName) has no \"appStore\" block. Add {\"scheme\": \"<store scheme>\", \"profile\": \"<Mac App Store profile name>\"}."
+    case .appStoreKeyMissing:
+      return "No App Store Connect API key. Add appStoreKey {\"path\", \"keyID\", \"issuer\"} to the user config (App Manager role or higher)."
+    case .updaterInStoreBuild(let found):
+      return "The store build still contains Sparkle, which App Review rejects (guideline 2.4.5): \(found.joined(separator: ", ")). Leave the Sparkle package out of the store scheme's target and remove the SU* keys."
     case .servedMismatch(let url, let served, let expected):
       return "\(url) serves version '\(served ?? "nothing")', expected \(expected). Cask not updated."
     }

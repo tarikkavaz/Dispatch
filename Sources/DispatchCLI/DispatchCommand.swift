@@ -11,7 +11,7 @@ struct DispatchCommand: ParsableCommand {
     version: DispatchVersion.current,
     subcommands: [
       Setup.self, Init.self, Check.self, SetupNotary.self, Cask.self, Bump.self, DMGLayout.self,
-      Release.self, Publish.self,
+      Release.self, Publish.self, AppStore.self,
     ]
   )
 }
@@ -109,6 +109,8 @@ extension DispatchCommand {
       config.notaryKey = current?.notaryKey
       config.sparkleKeyFile = current?.sparkleKeyFile.map(Self.homeRelative)
       if let key = config.notaryKey { config.notaryKey?.path = Self.homeRelative(key.path) }
+      config.appStoreKey = current?.appStoreKey
+      if let key = config.appStoreKey { config.appStoreKey?.path = Self.homeRelative(key.path) }
       _ = try config.resolvedTeamID()
       let data = try config.encoded()
       if self.print {
@@ -197,6 +199,35 @@ extension DispatchCommand {
       if let feed = config.feedURL { print("latest.json: \(feed)") }
       print("Cask: \(config.caskPath?.path(percentEncoded: false) ?? "none (no tap in the user config)")")
       print("DMG: \(config.makeDMG ? "yes" : "no")")
+      if let store = config.appStore {
+        let key = config.appStoreKey.map { "API key \($0.keyID)" } ?? "no API key (appStoreKey)"
+        print("App Store: scheme \(store.scheme), profile \(store.profile), \(key)")
+      }
+    }
+  }
+
+  struct AppStore: ParsableCommand {
+    static let configuration = CommandConfiguration(
+      commandName: "appstore",
+      abstract: "Build, validate and upload the Mac App Store package.",
+      discussion: """
+        Needs "appStore" in dispatch.json and an App Store Connect API key (appStoreKey, else \
+        notaryKey) in the user config. Archives the store scheme, exports a package signed with \
+        Apple Distribution and the Mac App Store profile, checks that Sparkle is gone and the \
+        sandbox is on, validates it with App Store Connect and uploads it. Builds go to \
+        build/appstore. The direct release is not touched.
+        """)
+
+    @OptionGroup var repo: RepoOptions
+    @Flag(help: "Build even when the Git worktree has changes.")
+    var allowDirty = false
+    @Flag(help: "Build, check and validate, but do not upload.")
+    var noUpload = false
+
+    func run() throws {
+      let config = try repo.resolvedConfig()
+      _ = try AppStorePipeline(config: config)
+        .run(AppStoreOptions(allowDirty: allowDirty, upload: !noUpload))
     }
   }
 

@@ -3,6 +3,9 @@ import Foundation
 public enum OutputMode: Sendable, Equatable {
   /// The tool writes straight to the terminal (long builds, interactive prompts).
   case stream
+  /// Like `stream`, with standard input from `/dev/null`. `altool` waits on an inherited standard
+  /// input that is not a terminal and never finishes.
+  case streamWithoutInput
   /// Standard output is captured, standard error still reaches the terminal.
   case capture
   /// Standard output and standard error are captured together (`codesign -dv` prints to stderr).
@@ -66,6 +69,8 @@ public struct SystemCommandRunner: CommandRunning {
     switch mode {
     case .stream:
       break
+    case .streamWithoutInput:
+      process.standardInput = FileHandle.nullDevice
     case .capture:
       process.standardOutput = pipe
     case .captureMerged:

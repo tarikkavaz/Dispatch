@@ -74,13 +74,41 @@ public struct AppConfig: Codable, Equatable, Sendable {
   /// The DMG window's Finder layout (`.DS_Store`), captured once with `dispatch dmg-layout`.
   /// Default: none, a plain window.
   public var dmgLayout: String?
+  /// The Mac App Store build that `dispatch appstore` archives, exports and uploads. Default:
+  /// none, and the app is not released to the store.
+  public var appStore: AppStore?
+
+  /// The Mac App Store variant of the app: its own scheme (no Sparkle) and a manual-signing export.
+  public struct AppStore: Codable, Equatable, Sendable {
+    /// The scheme that builds the store variant, such as `Subspace App Store`.
+    public var scheme: String
+    /// The name of the Mac App Store provisioning profile for the app's bundle ID.
+    public var profile: String
+    /// Default: `Apple Distribution`.
+    public var signingCertificate: String?
+    /// The Mac Installer Distribution identity, which the Keychain lists as
+    /// `3rd Party Mac Developer Installer`. Default: that name.
+    public var installerCertificate: String?
+
+    public init(
+      scheme: String, profile: String, signingCertificate: String? = nil,
+      installerCertificate: String? = nil
+    ) {
+      self.scheme = scheme
+      self.profile = profile
+      self.signingCertificate = signingCertificate
+      self.installerCertificate = installerCertificate
+    }
+  }
 
   public init(
     app: String, build: Build, cask: String? = nil, feedFolder: String? = nil,
     notaryProfile: String? = nil, changelog: String? = nil, dmg: Bool? = nil,
     latestJSON: Bool? = nil, test: String? = nil, sandbox: Bool? = nil, sparkle: Bool? = nil,
-    github: String? = nil, dmgBackground: String? = nil, dmgLayout: String? = nil
+    github: String? = nil, dmgBackground: String? = nil, dmgLayout: String? = nil,
+    appStore: AppStore? = nil
   ) {
+    self.appStore = appStore
     self.github = github
     self.dmgBackground = dmgBackground
     self.dmgLayout = dmgLayout
@@ -105,16 +133,20 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
   static let topLevelKeys: Set<String> = [
     "$schema", "app", "build", "cask", "feedFolder", "notaryProfile", "changelog", "dmg", "latestJSON", "test",
-    "sandbox", "sparkle", "github", "dmgBackground", "dmgLayout",
+    "sandbox", "sparkle", "github", "dmgBackground", "dmgLayout", "appStore",
   ]
   static let buildKeys: Set<String> = [
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",
+  ]
+  static let appStoreKeys: Set<String> = [
+    "scheme", "profile", "signingCertificate", "installerCertificate",
   ]
 
   /// Decodes `dispatch.json`. Unknown keys are an error, because Codable would otherwise ignore a
   /// misspelt key and silently fall back to a default.
   public static func decode(_ data: Data) throws -> AppConfig {
-    try StrictJSON.decode(data, allowed: topLevelKeys, nested: ["build": buildKeys])
+    try StrictJSON.decode(
+      data, allowed: topLevelKeys, nested: ["build": buildKeys, "appStore": appStoreKeys])
   }
 
   public static func load(repoRoot: URL) throws -> AppConfig {
@@ -190,6 +222,7 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
   case noTeamID(String)
   case noReleaseRecord
   case noUploadServer
+  case appStoreNeedsXcodeBuild
   /// An error in the file at the path.
   case inFile(String, ConfigError)
 
@@ -216,6 +249,8 @@ public indirect enum ConfigError: Error, Equatable, CustomStringConvertible {
       "\"sparkle\": false needs latest.json: without an appcast it records the served release. Remove \"latestJSON\": false."
     case .noUploadServer:
       "The user config has no upload server (uploadHost, uploadRoot, publicBaseURL). Add them with `dispatch setup --force`, or publish to GitHub Releases with \"github\": \"owner/repo\" in dispatch.json."
+    case .appStoreNeedsXcodeBuild:
+      "\"appStore\" needs an Xcode build (build.kind xcodeproj or xcodegen): the store package is exported from an archive."
     case .inFile(let path, let error): "\(path): \(error.description)"
     }
   }

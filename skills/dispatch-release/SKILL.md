@@ -1,6 +1,6 @@
 ---
 name: dispatch-release
-description: Release a Mac app with the Dispatch CLI (dispatch check, dispatch release, dispatch publish) - version bump, changelog, notarization, upload, appcast, Homebrew cask. Use when asked to release, ship or publish a new version of an app whose repository has a dispatch.json, to set up Dispatch for an app, or when a dispatch command failed.
+description: Release a Mac app with the Dispatch CLI (dispatch check, dispatch release, dispatch publish, dispatch appstore) - version bump, changelog, notarization, upload, appcast, Homebrew cask, Mac App Store package. Use when asked to release, ship or publish a new version of an app whose repository has a dispatch.json, to set up Dispatch for an app, or when a dispatch command failed.
 ---
 
 # dispatch-release
@@ -26,6 +26,15 @@ Dispatch builds, signs, notarizes, staples, packages and publishes a Mac app in 
 
 A beta for opted-in users: `dispatch release --channel beta`. Its build number must still be higher than the default-channel release's, and the app must let users opt in (Sparkle's `allowedChannels(for:)`). It does not touch `latest.json`, the `-latest` copies or the cask. The next default-channel release with a higher build number replaces it for everyone.
 
+## Mac App Store
+
+An app with an `appStore` block in `dispatch.json` also ships to the Mac App Store with `dispatch appstore`. It is separate from `dispatch release`: no notarization, feeds or cask. The README's "Mac App Store" section lists what the app and the Mac need.
+
+1. The store build uses the same version and build number as the project. App Store Connect refuses a `CFBundleVersion` it already has, so release a new build number.
+2. Run `dispatch appstore --no-upload` first. It archives the store scheme, checks that Sparkle is gone and the sandbox is on, exports a signed package and validates it with App Store Connect.
+3. An upload creates a build in App Store Connect and uses up the build number. Get the user's go-ahead before running `dispatch appstore` without `--no-upload`, unless they already asked for the upload in this conversation. Run it as a long-running command.
+4. Submitting the uploaded build for review happens in App Store Connect, not in Dispatch.
+
 ## When something fails
 
 | Symptom | Cause and fix |
@@ -42,6 +51,11 @@ A beta for opted-in users: `dispatch release --channel beta`. Its build number m
 | Stopped during the upload | `dispatch publish`, never `release` again: it skips what is already served and finishes the rest |
 | Keychain profile is missing | `dispatch setup-notary <apple-id>`; the user types the app-specific password |
 | Sparkle tools not found | Build the app once in Xcode, or set `SPARKLE_BIN`. An app without Sparkle sets `"sparkle": false` in `dispatch.json` |
+| `appstore`: store build still contains Sparkle | Leave the Sparkle package out of the store scheme's target and remove the `SU*` Info.plist keys |
+| `appstore`: Signing identity is unavailable | Create the Apple Distribution or Mac Installer Distribution certificate in Xcode > Settings > Accounts |
+| `appstore`: No profiles for the bundle ID | Create the Mac App Store profile on the developer website and copy it to `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.provisionprofile` |
+| `appstore`: Cloud signing permission error | An automatic export; `dispatch appstore` exports manually, so check `appStore.profile` and the certificates |
+| `appstore`: altool reports a used bundle version | Raise the build number (`dispatch bump build`) and run it again |
 
 ## Setting up a new app
 
