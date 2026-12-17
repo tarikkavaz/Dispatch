@@ -64,6 +64,7 @@ Values shared by all your apps live in `~/.config/dispatch/config.json` (`DISPAT
 | `tapDir` | none | Homebrew tap checkout; without it releases leave Homebrew alone. `~` is expanded |
 | `notaryKey` | none | App Store Connect API key `{ "path": "~/keys/AuthKey_X.p8", "keyID": "...", "issuer": "..." }` for `notarytool`, instead of each app's Keychain profile |
 | `sparkleKeyFile` | none | Sparkle private key file (`generate_keys -x` exports it), instead of the login Keychain |
+| `appStoreKey` | `notaryKey` | App Store Connect API key, same shape as `notaryKey`, that `dispatch appstore` archives, validates and uploads with. App Manager role or higher |
 
 Unknown keys are an error. Without the file, every command except `setup` stops and points to `dispatch setup`.
 
@@ -94,6 +95,8 @@ dispatch release --push-tap --tag    # also push the tap and tag v<version>
 dispatch release --channel beta      # a Sparkle beta only opted-in installs see
 dispatch dmg-layout                  # once: arrange the DMG window in Finder and save it
 dispatch publish                     # publish an already built release folder
+dispatch appstore                    # build, validate and upload the Mac App Store package
+dispatch appstore --no-upload        # build, check and validate only
 ```
 
 `dispatch publish` uploads the newest release folder of the current version (or `--release <folder>`) without building again. It finishes a release that stopped during the upload, or publishes one built with `release --no-upload`. It compares the folder's appcast with the served one: same version and signature means the feeds are out and only the latest copies, the DMG and the cask are done; same version with another signature, or a newer version, is refused. Running it twice is safe.
@@ -137,6 +140,11 @@ Only `app` and `build.kind` are required. Unknown keys are an error. Both files 
 | `sparkle` | `true` | Sign the ZIP for Sparkle and publish `appcast.xml`. `false`: no Sparkle tools or key needed, and `latest.json` gets the ZIP's `url` and `sha256` and is the release record |
 | `test` | none | Command run with `/bin/sh -c` before the build, such as `swift test`; a failure stops the release |
 | `sandbox` | `true` | The app must turn on the App Sandbox; `false` only for an app that is unsandboxed by decision |
+| `appStore` | none | The Mac App Store build for `dispatch appstore` (see below) |
+| `appStore.scheme` | required | Scheme that builds the store variant (no Sparkle) |
+| `appStore.profile` | required | Name of the Mac App Store provisioning profile for the app's bundle ID |
+| `appStore.signingCertificate` | `Apple Distribution` | Identity that signs the app |
+| `appStore.installerCertificate` | `3rd Party Mac Developer Installer` | Mac Installer Distribution identity that signs the package |
 
 A `script` build, for an app whose own script makes the `.app` (a SwiftPM app, for example):
 
@@ -198,6 +206,28 @@ These environment variables override the matching values: `NOTARY_PROFILE`, `UPL
 - Required architectures follow the built app's `LSMinimumSystemVersion` (the build settings' `MACOSX_DEPLOYMENT_TARGET` if it is missing): below macOS 27 the app must be universal (`arm64` and `x86_64`), macOS 27 and later run only on Apple silicon, so `arm64` alone is enough. `check` prints which ones it will require.
 - An `xcodegen` app runs `xcodegen generate` before every release (after the clean-worktree check). `check` only generates when the project does not exist yet.
 - The Sparkle tools are found in the newest DerivedData folder named after the `.xcodeproj` (which can differ from the app name), or in `.build/artifacts` for a `script` build.
+
+## Mac App Store
+
+`dispatch appstore` releases a second, store build of an app next to the direct one. The direct pipeline (notarization, ZIP, DMG, feeds, cask) does not run, and the store build goes to `build/appstore`, apart from `build/releases`.
+
+What the app needs:
+
+- A scheme that builds the store variant: the same bundle ID, without Sparkle (App Review guideline 2.4.5 forbids an own updater) and without Sparkle's `mach-lookup` temporary exception. An XcodeGen project can make it a second target from a shared template.
+- An app record in App Store Connect with that bundle ID.
+- The Apple Distribution and Mac Installer Distribution certificates in the Keychain (Xcode > Settings > Accounts > Manage Certificates). The Keychain lists the installer identity as `3rd Party Mac Developer Installer`.
+- A Mac App Store provisioning profile for the bundle ID (developer website > Profiles > Mac App Store Connect). Double-clicking a distribution profile fails, so copy it to `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.provisionprofile`.
+- `appStoreKey` (or `notaryKey`) in the user config: an App Store Connect API key with the App Manager role or higher.
+
+```json
+{
+  "app": "MyApp",
+  "build": { "kind": "xcodegen" },
+  "appStore": { "scheme": "MyApp App Store", "profile": "MyApp Mac App Store" }
+}
+```
+
+The run: a clean-worktree check, both identities in the Keychain, `xcodegen generate`, the `test` command, the archive of `appStore.scheme`, then checks on the archived app (its version, no `Sparkle.framework` and no `SU*` Info.plist keys, the App Sandbox on, a warning for each temporary exception). The export signs manually with `appStore.signingCertificate`, `appStore.installerCertificate` and the profile, because an automatic export asks for cloud signing, which an App Manager key may not use ("Cloud signing permission error"). The package's installer signature and the app's signature inside it are checked, `altool --validate-app` checks it with App Store Connect, and `altool --upload-app` uploads it. Every upload needs a new `CFBundleVersion`; validation reports a used one.
 
 ## Releasing from CI
 

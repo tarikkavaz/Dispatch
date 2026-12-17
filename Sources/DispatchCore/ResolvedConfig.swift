@@ -69,6 +69,24 @@ public struct ResolvedConfig: Equatable, Sendable {
   public var caskToken: String
   public var caskPath: URL?
 
+  /// The Mac App Store settings with defaults, when `dispatch.json` has `appStore`.
+  public var appStore: AppStoreSettings?
+  /// The API key `dispatch appstore` uses: `appStoreKey`, else `notaryKey`.
+  public var appStoreKey: UserConfig.NotaryKey?
+  /// Where `dispatch appstore` keeps its builds, apart from `releasesRoot`, so `--resume`,
+  /// `publish` and `dmg-layout` never pick up a store build.
+  public var appStoreRoot: URL
+
+  public struct AppStoreSettings: Equatable, Sendable {
+    public var scheme: String
+    public var profile: String
+    public var signingCertificate: String
+    public var installerCertificate: String
+
+    public static let defaultSigningCertificate = "Apple Distribution"
+    public static let defaultInstallerCertificate = "3rd Party Mac Developer Installer"
+  }
+
   public static let environmentKeys = [
     "NOTARY_PROFILE", "NOTARY_KEY", "NOTARY_KEY_ID", "NOTARY_ISSUER", "SPARKLE_KEY_FILE",
     "UPLOAD_TARGET", "FEED_URL", "APPCAST_URL", "DOWNLOAD_URL_PREFIX", "TAP_DIR",
@@ -164,6 +182,19 @@ public struct ResolvedConfig: Equatable, Sendable {
     tapDir = tap.map { URL(filePath: $0, relativeTo: repoRoot).standardizedFileURL }
     caskToken = config.cask ?? app.lowercased()
     caskPath = tapDir?.appending(path: "Casks/\(caskToken).rb")
+
+    appStoreRoot = path("build/appstore")
+    appStoreKey = user.appStoreKey ?? user.notaryKey
+    if let store = config.appStore {
+      guard build.kind != .script else { throw ConfigError.appStoreNeedsXcodeBuild }
+      appStore = AppStoreSettings(
+        scheme: store.scheme, profile: store.profile,
+        signingCertificate: store.signingCertificate ?? AppStoreSettings.defaultSigningCertificate,
+        installerCertificate: store.installerCertificate
+          ?? AppStoreSettings.defaultInstallerCertificate)
+    } else {
+      appStore = nil
+    }
   }
 
   /// Where a versioned file of `version` is downloaded from.

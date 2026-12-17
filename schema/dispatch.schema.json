@@ -39,6 +39,18 @@
     "dmgBackground": { "type": "string", "description": "DMG window background image, copied to .background/ in the DMG. Default: none." },
     "dmgLayout": { "type": "string", "description": "The DMG window's Finder layout (.DS_Store), captured with dispatch dmg-layout. Default: none." },
     "github": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "owner/repo: publish to that repository's GitHub Releases instead of the rsync server. Default: none." },
-    "sparkle": { "type": "boolean", "description": "Sign the ZIP for Sparkle and publish appcast.xml. false: latest.json, with the ZIP's url and sha256, is the release record. Default: true." }
+    "sparkle": { "type": "boolean", "description": "Sign the ZIP for Sparkle and publish appcast.xml. false: latest.json, with the ZIP's url and sha256, is the release record. Default: true." },
+    "appStore": {
+      "type": "object",
+      "description": "The Mac App Store build that dispatch appstore archives, exports and uploads. Default: none.",
+      "additionalProperties": false,
+      "required": ["scheme", "profile"],
+      "properties": {
+        "scheme": { "type": "string", "description": "Scheme that builds the store variant, without Sparkle." },
+        "profile": { "type": "string", "description": "Name of the Mac App Store provisioning profile for the app's bundle ID." },
+        "signingCertificate": { "type": "string", "description": "Identity that signs the app. Default: Apple Distribution." },
+        "installerCertificate": { "type": "string", "description": "Mac Installer Distribution identity that signs the package. Default: 3rd Party Mac Developer Installer." }
+      }
+    }
   }
 }

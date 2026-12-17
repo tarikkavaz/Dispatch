@@ -24,6 +24,9 @@ public struct UserConfig: Codable, Equatable, Sendable {
   /// The Sparkle EdDSA private key as a file (`generate_keys -x` exports it), instead of the login
   /// Keychain. `~` is expanded. Default: none.
   public var sparkleKeyFile: String?
+  /// The App Store Connect API key `dispatch appstore` archives, validates and uploads with. It
+  /// needs the App Manager role or higher. Default: `notaryKey`.
+  public var appStoreKey: NotaryKey?
 
   public struct NotaryKey: Codable, Equatable, Sendable {
     /// The `.p8` file. `~` is expanded.
@@ -41,8 +44,9 @@ public struct UserConfig: Codable, Equatable, Sendable {
   public init(
     signingIdentity: String, teamID: String? = nil, uploadHost: String? = nil,
     uploadRoot: String? = nil, publicBaseURL: String? = nil, tapDir: String? = nil, notaryKey: NotaryKey? = nil,
-    sparkleKeyFile: String? = nil
+    sparkleKeyFile: String? = nil, appStoreKey: NotaryKey? = nil
   ) {
+    self.appStoreKey = appStoreKey
     self.signingIdentity = signingIdentity
     self.teamID = teamID
     self.uploadHost = uploadHost
@@ -58,7 +62,7 @@ public struct UserConfig: Codable, Equatable, Sendable {
 
   static let keys: Set<String> = [
     "$schema", "signingIdentity", "teamID", "uploadHost", "uploadRoot", "publicBaseURL", "tapDir",
-    "notaryKey", "sparkleKeyFile",
+    "notaryKey", "sparkleKeyFile", "appStoreKey",
   ]
   static let notaryKeyKeys: Set<String> = ["path", "keyID", "issuer"]
 
@@ -72,7 +76,8 @@ public struct UserConfig: Codable, Equatable, Sendable {
   }
 
   public static func decode(_ data: Data) throws -> UserConfig {
-    try StrictJSON.decode(data, allowed: keys, nested: ["notaryKey": notaryKeyKeys])
+    try StrictJSON.decode(
+      data, allowed: keys, nested: ["notaryKey": notaryKeyKeys, "appStoreKey": notaryKeyKeys])
   }
 
   public static func load(
@@ -89,6 +94,9 @@ public struct UserConfig: Codable, Equatable, Sendable {
     config.sparkleKeyFile = config.sparkleKeyFile.map { expandingTilde($0, home: home) }
     if let key = config.notaryKey {
       config.notaryKey?.path = expandingTilde(key.path, home: home)
+    }
+    if let key = config.appStoreKey {
+      config.appStoreKey?.path = expandingTilde(key.path, home: home)
     }
     return config
   }

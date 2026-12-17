@@ -29,6 +29,17 @@
         "issuer": { "type": "string", "description": "The issuer ID (UUID)." }
       }
     },
-    "sparkleKeyFile": { "type": "string", "description": "Sparkle EdDSA private key file (generate_keys -x), instead of the login Keychain. ~ is expanded." }
+    "sparkleKeyFile": { "type": "string", "description": "Sparkle EdDSA private key file (generate_keys -x), instead of the login Keychain. ~ is expanded." },
+    "appStoreKey": {
+      "type": "object",
+      "description": "App Store Connect API key (App Manager role or higher) that dispatch appstore archives, validates and uploads with. Default: notaryKey.",
+      "additionalProperties": false,
+      "required": ["path", "keyID", "issuer"],
+      "properties": {
+        "path": { "type": "string", "description": "The AuthKey_<id>.p8 file. ~ is expanded." },
+        "keyID": { "type": "string", "description": "The key ID." },
+        "issuer": { "type": "string", "description": "The issuer ID (UUID)." }
+      }
+    }
   }
 }
