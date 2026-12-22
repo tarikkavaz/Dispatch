@@ -186,10 +186,14 @@ public struct AppStorePipeline: Sendable {
 
   // MARK: Parts
 
-  /// The export options for a manual-signing App Store Connect export to a local folder.
+  /// The export options for a manual-signing App Store Connect export to a local folder. A manual
+  /// export needs a profile for every signed bundle, so embedded extensions get theirs from
+  /// `extensionProfiles`; the app's own profile wins if a bundle ID is listed twice.
   static func exportOptions(
     teamID: String, bundleID: String, store: ResolvedConfig.AppStoreSettings
   ) throws -> Data {
+    var profiles = store.extensionProfiles
+    profiles[bundleID] = store.profile
     let options: [String: Any] = [
       "method": "app-store-connect",
       "destination": "export",
@@ -197,7 +201,7 @@ public struct AppStorePipeline: Sendable {
       "signingStyle": "manual",
       "signingCertificate": store.signingCertificate,
       "installerSigningCertificate": store.installerCertificate,
-      "provisioningProfiles": [bundleID: store.profile],
+      "provisioningProfiles": profiles,
     ]
     return try PropertyListSerialization.data(fromPropertyList: options, format: .xml, options: 0)
   }

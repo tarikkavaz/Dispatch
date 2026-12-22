@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - `dispatch appstore` builds, validates and uploads an app's Mac App Store package: the `appStore` block in `dispatch.json` names the store scheme and provisioning profile, `appStoreKey` in the user config (else `notaryKey`) is the App Store Connect API key. It archives the store scheme, refuses a build that still contains Sparkle or is not sandboxed, warns about temporary exceptions, exports with manual signing (an App Manager key may not use cloud signing), checks both signatures, runs `altool --validate-app` and uploads. `--no-upload` stops after validation. Store builds go to `build/appstore`. `check` prints the store settings.
+- `appStore.extensionProfiles` maps each embedded extension's bundle ID to its Mac App Store profile, so apps with a widget or other extension can be exported with manual signing.
 
 ## [0.4.0] - 2026-12-13
 

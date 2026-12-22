@@ -89,15 +89,19 @@ public struct AppConfig: Codable, Equatable, Sendable {
     /// The Mac Installer Distribution identity, which the Keychain lists as
     /// `3rd Party Mac Developer Installer`. Default: that name.
     public var installerCertificate: String?
+    /// The Mac App Store profile of each embedded extension (a widget, for example), by bundle ID,
+    /// such as `{"com.example.app.widgets": "App Widgets Mac App Store"}`. Default: none.
+    public var extensionProfiles: [String: String]?
 
     public init(
       scheme: String, profile: String, signingCertificate: String? = nil,
-      installerCertificate: String? = nil
+      installerCertificate: String? = nil, extensionProfiles: [String: String]? = nil
     ) {
       self.scheme = scheme
       self.profile = profile
       self.signingCertificate = signingCertificate
       self.installerCertificate = installerCertificate
+      self.extensionProfiles = extensionProfiles
     }
   }
 
@@ -139,7 +143,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     "kind", "project", "scheme", "exportOptions", "command", "appPath", "infoPlist",
   ]
   static let appStoreKeys: Set<String> = [
-    "scheme", "profile", "signingCertificate", "installerCertificate",
+    "scheme", "profile", "signingCertificate", "installerCertificate", "extensionProfiles",
   ]
 
   /// Decodes `dispatch.json`. Unknown keys are an error, because Codable would otherwise ignore a

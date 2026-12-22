@@ -202,6 +202,9 @@ extension DispatchCommand {
       if let store = config.appStore {
         let key = config.appStoreKey.map { "API key \($0.keyID)" } ?? "no API key (appStoreKey)"
         print("App Store: scheme \(store.scheme), profile \(store.profile), \(key)")
+        for (bundleID, profile) in store.extensionProfiles.sorted(by: { $0.key < $1.key }) {
+          print("App Store extension: \(bundleID), profile \(profile)")
+        }
       }
     }
   }
