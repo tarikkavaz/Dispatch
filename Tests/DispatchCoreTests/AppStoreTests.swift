@@ -79,6 +79,23 @@ struct AppStoreTests {
         == ["com.example.subspace": "Subspace Mac App Store"])
   }
 
+  @Test func extensionProfilesAreReadAndExported() throws {
+    let config = try resolve(
+      #"{"app": "Cue", "build": {"kind": "xcodegen"}, "appStore": {"scheme": "Cue App Store", "profile": "Cue Mac App Store", "extensionProfiles": {"com.example.cue.widgets": "Cue Widgets Mac App Store", "com.example.cue": "Wrong"}}}"#)
+    let store = try #require(config.appStore)
+    let data = try AppStorePipeline.exportOptions(
+      teamID: "ABCDE12345", bundleID: "com.example.cue", store: store)
+    let plist = try #require(
+      try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    // The app's own profile wins over an extension entry with its bundle ID.
+    #expect(
+      plist["provisioningProfiles"] as? [String: String]
+        == [
+          "com.example.cue": "Cue Mac App Store",
+          "com.example.cue.widgets": "Cue Widgets Mac App Store",
+        ])
+  }
+
   @Test func findsIdentitiesByNamePrefix() {
     let output = """
         1) 0123 "Developer ID Application: Jane Appleseed (ABCDE12345)"

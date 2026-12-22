@@ -145,6 +145,7 @@ Only `app` and `build.kind` are required. Unknown keys are an error. Both files 
 | `appStore.profile` | required | Name of the Mac App Store provisioning profile for the app's bundle ID |
 | `appStore.signingCertificate` | `Apple Distribution` | Identity that signs the app |
 | `appStore.installerCertificate` | `3rd Party Mac Developer Installer` | Mac Installer Distribution identity that signs the package |
+| `appStore.extensionProfiles` | none | Mac App Store profile of each embedded extension (a widget, for example), by bundle ID: `{ "com.example.app.widgets": "MyApp Widgets Mac App Store" }` |
 
 A `script` build, for an app whose own script makes the `.app` (a SwiftPM app, for example):
 

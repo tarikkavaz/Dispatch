@@ -82,6 +82,8 @@ public struct ResolvedConfig: Equatable, Sendable {
     public var profile: String
     public var signingCertificate: String
     public var installerCertificate: String
+    /// Extension bundle ID to Mac App Store profile name; the export signs each extension with it.
+    public var extensionProfiles: [String: String] = [:]
 
     public static let defaultSigningCertificate = "Apple Distribution"
     public static let defaultInstallerCertificate = "3rd Party Mac Developer Installer"
@@ -191,7 +193,8 @@ public struct ResolvedConfig: Equatable, Sendable {
         scheme: store.scheme, profile: store.profile,
         signingCertificate: store.signingCertificate ?? AppStoreSettings.defaultSigningCertificate,
         installerCertificate: store.installerCertificate
-          ?? AppStoreSettings.defaultInstallerCertificate)
+          ?? AppStoreSettings.defaultInstallerCertificate,
+        extensionProfiles: store.extensionProfiles ?? [:])
     } else {
       appStore = nil
     }

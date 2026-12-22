@@ -49,7 +49,12 @@
         "scheme": { "type": "string", "description": "Scheme that builds the store variant, without Sparkle." },
         "profile": { "type": "string", "description": "Name of the Mac App Store provisioning profile for the app's bundle ID." },
         "signingCertificate": { "type": "string", "description": "Identity that signs the app. Default: Apple Distribution." },
-        "installerCertificate": { "type": "string", "description": "Mac Installer Distribution identity that signs the package. Default: 3rd Party Mac Developer Installer." }
+        "installerCertificate": { "type": "string", "description": "Mac Installer Distribution identity that signs the package. Default: 3rd Party Mac Developer Installer." },
+        "extensionProfiles": {
+          "type": "object",
+          "description": "Mac App Store profile of each embedded extension, by bundle ID. Default: none.",
+          "additionalProperties": { "type": "string" }
+        }
       }
     }
   }
